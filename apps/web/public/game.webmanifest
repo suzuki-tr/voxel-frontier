@@ -1,0 +1,10 @@
+{
+ "name":"Voxel Frontier",
+ "short_name":"Frontier",
+ "lang":"ja",
+ "start_url":"/",
+ "display":"standalone",
+ "background_color":"#142939",
+ "theme_color":"#142939",
+ "icons":[{"src":"/icon.svg","type":"image/svg+xml","sizes":"any"}]
+}

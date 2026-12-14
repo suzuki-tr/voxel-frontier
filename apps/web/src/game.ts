@@ -1,0 +1,265 @@
+import { Vector3 } from "three";
+import { renderer } from "./render";
+import {
+  decode,
+  encode,
+  type Event as Packet,
+  type Edit,
+} from "../../../packages/protocol/index.ts";
+const index = (x: number, y: number, z: number) => x + y * 9216 + z * 96;
+const chunk = (x: number, z: number) =>
+  Math.floor(x / 16) + Math.floor(z / 16) * 6;
+export function game(
+  canvas: HTMLCanvasElement,
+  room: string,
+  status: (s: string) => void,
+  count: (n: number) => void,
+) {
+  const view = renderer(canvas),
+    pos = new Vector3(48.5, 16, 67.5),
+    dir = new Vector3();
+  let cells: Uint8Array | undefined, worker: Worker, ws: WebSocket;
+  let yaw = -0.08,
+    pitch = -0.39,
+    vertical = 0,
+    ground = false,
+    ready = false,
+    connected = false,
+    full = false;
+  const keys = new Set<string>(),
+    players = new Set<string>();
+  const input = {
+    x: 0,
+    y: 0,
+    block: 1,
+    fly: false,
+    up: false,
+    down: false,
+    paused: false,
+    sensitivity: 1,
+    low: false,
+  };
+  let scale = 1;
+  const resize = () => view.resize(input.low ? 0.65 : scale);
+  resize();
+  window.addEventListener("resize", resize);
+  function init(edits: Edit[]) {
+    ready = false;
+    worker?.terminate();
+    worker = new Worker(new URL("./island.worker.ts", import.meta.url), {
+      type: "module",
+    });
+    let left = 36;
+    worker.onerror = () => status("地形生成エラー");
+    worker.onmessage = ({ data }) => {
+      if (data.cells) {
+        cells = data.cells;
+        return;
+      }
+      view.draw(data.chunk, data.faces, cells!);
+      if (--left === 0) {
+        ready = true;
+        if (connected) status("");
+      }
+    };
+    let seed = 0;
+    for (const c of room) seed = (Math.imul(seed, 31) + c.charCodeAt(0)) >>> 0;
+    worker.postMessage({
+      seed,
+      edits,
+      chunks: Array.from({ length: 36 }, (_, i) => i),
+    });
+  }
+  function apply(edit: Edit) {
+    const [i, b] = edit,
+      x = i % 96,
+      z = Math.floor(i / 96) % 96;
+    if (cells) cells[i] = b;
+    const chunks = new Set([chunk(x, z)]);
+    for (const d of [-1, 1]) {
+      if (x + d >= 0 && x + d < 96) chunks.add(chunk(x + d, z));
+      if (z + d >= 0 && z + d < 96) chunks.add(chunk(x, z + d));
+    }
+    worker.postMessage({ chunks: [...chunks], edits: [edit] });
+  }
+  let lastPos = "";
+  function connect() {
+    ws = new WebSocket(
+      (location.protocol === "https:" ? "wss://" : "ws://") +
+        location.host +
+        "/ws/" +
+        room,
+    );
+    ws.binaryType = "arraybuffer";
+    ws.onmessage = ({ data }) => {
+      const event = decode(new Uint8Array(data)) as Packet;
+      switch (event.type) {
+        case "full":
+          full = true;
+          status("満員です。新しい島を作成してください");
+          break;
+        case "hello":
+          connected = true;
+          lastPos = "";
+          status("島を生成中…");
+          players.clear();
+          view.guests.forEach((_, id) => view.remove(id));
+          for (const p of event.players) {
+            players.add(p.id);
+            view.player(p.id, p.pos);
+          }
+          init(event.edits);
+          break;
+        case "player":
+          players.add(event.player.id);
+          view.player(event.player.id, event.player.pos);
+          break;
+        case "leave":
+          players.delete(event.id);
+          view.remove(event.id);
+          break;
+        case "edit":
+          apply(event.edit);
+          break;
+      }
+      count(players.size + 1);
+    };
+    ws.onclose = () => {
+      connected = false;
+      if (!full) {
+        status("再接続中…");
+        setTimeout(connect, 1800);
+      }
+    };
+  }
+  connect();
+  function solid(x: number, y: number, z: number) {
+    if (x < 0 || z < 0 || x >= 96 || z >= 96 || y < 0) return true;
+    const b = cells?.[index(x, y, z)];
+    return !!b && b !== 8 && b < 21;
+  }
+  function collides() {
+    for (const dx of [-0.27, 0.27])
+      for (const dz of [-0.27, 0.27])
+        for (const dy of [0.01, 0.9, 1.74])
+          if (
+            solid(
+              Math.floor(pos.x + dx),
+              Math.floor(pos.y + dy),
+              Math.floor(pos.z + dz),
+            )
+          )
+            return true;
+    return false;
+  }
+  function move(axis: "x" | "y" | "z", amount: number) {
+    const before = pos[axis];
+    pos[axis] += amount;
+    if (collides() || pos.y > 49) {
+      pos[axis] = before;
+      if (axis === "y") {
+        ground = amount < 0;
+        vertical = 0;
+      }
+    } else if (axis === "y") ground = false;
+  }
+  function jump() {
+    if (ground && !input.fly) {
+      vertical = 8;
+      ground = false;
+    }
+  }
+  function look(dx: number, dy: number) {
+    if (input.paused) return;
+    yaw = (yaw - dx * 0.004 * input.sensitivity) % (2 * Math.PI);
+    pitch = Math.max(
+      -1.55,
+      Math.min(1.55, pitch - dy * 0.004 * input.sensitivity),
+    );
+  }
+  function target() {
+    view.camera.getWorldDirection(dir);
+    let previous = -1;
+    for (let d = 0; d < 8; d += 0.04) {
+      const x = Math.floor(pos.x + d * dir.x),
+        y = Math.floor(pos.y + 1.56 + d * dir.y),
+        z = Math.floor(pos.z + d * dir.z);
+      if (x < 0 || x >= 96 || z < 0 || z >= 96 || y < 0) break;
+      if (y >= 48) continue;
+      const i = index(x, y, z);
+      if (cells?.[i]) return { x, y, z, i, previous };
+      previous = i;
+    }
+  }
+  function edit(place: boolean) {
+    if (!connected || !ready || input.paused || ws.readyState !== 1) return;
+    const hit = target();
+    if (!hit) return;
+    const i = place ? hit.previous : hit.i;
+    if (i < 9216) return;
+    if (place) {
+      cells![i] = input.block;
+      const inside = collides();
+      cells![i] = 0;
+      if (inside) return;
+    }
+    ws.send(encode([i, place ? input.block : 0]));
+  }
+  let prev = 0,
+    lastSend = 0,
+    slow = 0;
+  function frame(now: number) {
+    requestAnimationFrame(frame);
+    if (!ready || document.hidden || now - prev < (input.low ? 32 : 14)) return;
+    const dt = Math.min(0.05, (now - prev) / 1000);
+    prev = now;
+    if (!input.low) {
+      slow = Math.max(0, slow + (dt > 0.036 ? 1 : -1));
+      if (slow > 30 && scale > 0.65) {
+        scale -= 0.15;
+        resize();
+        slow = 0;
+      }
+    }
+    if (!input.paused) {
+      while (collides() && pos.y < 49) pos.y = Math.floor(pos.y) + 1;
+      const x = input.x + Number(keys.has("KeyD")) - Number(keys.has("KeyA")),
+        z = input.y + Number(keys.has("KeyS")) - Number(keys.has("KeyW"));
+      const speed = (dt * (input.fly ? 8 : 5)) / Math.max(1, Math.hypot(x, z));
+      move("x", (Math.cos(yaw) * x + Math.sin(yaw) * z) * speed);
+      move("z", (Math.cos(yaw) * z - Math.sin(yaw) * x) * speed);
+      vertical = input.fly
+        ? 6 *
+          (Number(input.up || keys.has("Space")) -
+            Number(input.down || keys.has("ShiftLeft")))
+        : Math.max(-16, vertical - 21 * dt);
+      move("y", vertical * dt);
+    }
+    view.camera.position.copy(pos);
+    view.camera.position.y += 1.56;
+    view.camera.rotation.set(pitch, yaw, 0, "YXZ");
+    const hit = target();
+    view.outline.visible = !!hit;
+    if (hit) view.outline.position.set(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5);
+    if (connected && ws.readyState === 1 && now - lastSend > 100) {
+      const pose = [pos.x, pos.y, pos.z, yaw].map(
+        (v) => Math.round(v * 100) / 100,
+      );
+      if (lastPos !== String(pose)) {
+        ws.send(encode(pose));
+        lastPos = String(pose);
+      }
+      lastSend = now;
+    }
+    view.frame();
+  }
+  requestAnimationFrame(frame);
+  window.addEventListener("blur", () => {
+    keys.clear();
+    input.x = input.y = 0;
+    input.up = input.down = false;
+  });
+  canvas.addEventListener("webglcontextlost", (e) => e.preventDefault());
+  canvas.addEventListener("webglcontextrestored", () => location.reload());
+  return { input, keys, look, edit, jump, resize };
+}
