@@ -1,12 +1,23 @@
-# 構成と移行方針
+# アーキテクチャ
 
-- apps/web は React、Vite、Three.js の入口。今後、地形生成とメッシュ構築を Web Worker から crates の WASM に委譲します。
-- apps/api は Hono の共通 HTTP API。adapters/local と adapters/cloudflare から同じアプリを起動します。
-- packages/domain はゲームの型、application はユースケース、ports は外部入出力の契約を担当します。クラウド SDK は adapters 内で扱います。
-- packages/protocol は通信、world-format は保存形式を担当します。通信、保存形式、地形生成のバージョンは個別に管理します。
+## クライアント
 
-## 今後の実装
+React がタッチ操作とメニュー、Three.js が WebGL2 の描画を担当します。Rust の生成器は島IDから導出した32ビットのシードで 96 × 96 × 高さ48 の地形を作ります。セル番号は x + 96z + 9216y です。最下層は編集できません。
 
-Cloudflare では Durable Objects でワールド単位の更新を処理し、SQLite に差分、D1 に一覧情報を保存する予定です。
-AWS 移行時には API Gateway、Lambda、DynamoDB を候補とし、接続管理、更新順序、重複排除、保存データの移行を検証します。
-adapters/aws、packages/application、infrastructure は配置場所のみ確保しています。クラウドリソースは作成していません。
+Web Worker 内の WASM が地形に保存済み差分を適用し、16 × 16 の柱ごとに隠れた面を取り除きます。面の配列は転送可能なバッファでメインスレッドへ渡します。編集時は該当の柱と境界で接する柱だけを再構築します。負荷が続くと解像度を落とし、省電力時は描画頻度も抑えます。
+
+## 通信と保存
+
+- GET /api/health は Hono が処理します。WebSocket /ws/{islandId} はローカルでは Node.js、Cloudflare では島IDごとの Durable Object に接続します。
+- packages/application/room.ts に参加制限、入力検証、配信処理を集約しました。Peer と Storage がクラウド非依存の境界です。
+- MessagePack の初期応答 hello は参加者と編集済みセルを含みます。クライアントは [セル番号, ブロックID] または [x,y,z,yaw] を送ります。位置送信は変化時のみ最大約10Hzです。
+- 編集はサーバー到着順で保存後に全員へ配信します。同じセルは最後の変更が残ります。未確定の編集は切断時に再送しません。再接続時に最新状態を取得します。
+- WebSocket Hibernation 用の接続情報には参加者IDと直近の位置を保持します。ローカル環境では同じ情報をメモリで扱います。
+
+## 運用上の境界
+
+初期版は友人間の共同建築向けです。移動や編集距離の厳密な検証は行いません。公開運用前にはレート制限、権限管理、バックアップ、変更量が多い島の分割同期を検討してください。保存形式は現行の生成器とブロック番号に依存するため、生成規則を変更するときは旧生成器の保持とバージョン管理が必要です。
+
+## AWS 移行
+
+静的配信を S3 と CloudFront、HTTP と WebSocket を API Gateway と Lambda、セル差分を DynamoDB に移す想定です。接続一覧、条件付き書き込み、更新順序、再送の重複排除、差分移行は別途実装が必要です。packages/world-format のマニフェストは将来のエクスポート用の型定義です。

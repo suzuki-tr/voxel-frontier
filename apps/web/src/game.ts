@@ -45,6 +45,8 @@ export function game(
   window.addEventListener("resize", resize);
   function init(edits: Edit[]) {
     ready = false;
+    cells = undefined;
+    pending.length = 0;
     worker?.terminate();
     worker = new Worker(new URL("./island.worker.ts", import.meta.url), {
       type: "module",
@@ -54,6 +56,8 @@ export function game(
     worker.onmessage = ({ data }) => {
       if (data.cells) {
         cells = data.cells;
+        for (const [i, b] of pending) cells![i] = b;
+        pending.length = 0;
         return;
       }
       view.draw(data.chunk, data.faces, cells!);
@@ -75,6 +79,7 @@ export function game(
       x = i % 96,
       z = Math.floor(i / 96) % 96;
     if (cells) cells[i] = b;
+    else pending.push(edit);
     const chunks = new Set([chunk(x, z)]);
     for (const d of [-1, 1]) {
       if (x + d >= 0 && x + d < 96) chunks.add(chunk(x + d, z));
@@ -83,6 +88,7 @@ export function game(
     worker.postMessage({ chunks: [...chunks], edits: [edit] });
   }
   let lastPos = "";
+  const pending: Edit[] = [];
   function connect() {
     ws = new WebSocket(
       (location.protocol === "https:" ? "wss://" : "ws://") +
