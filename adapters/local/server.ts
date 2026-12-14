@@ -1,4 +1,48 @@
-import { serve } from '@hono/node-server'
-import app from '../../apps/api/src/index.ts'
-
-serve({ fetch: app.fetch, hostname: '127.0.0.1', port: 8787 })
+import { serve } from "@hono/node-server";
+import { DatabaseSync } from "node:sqlite";
+import { WebSocketServer } from "ws";
+import app from "../../apps/api/src/index.ts";
+import { roomId, type Edit } from "../../packages/protocol/index.ts";
+import {
+  join,
+  leave,
+  receive,
+  type Peer,
+} from "../../packages/application/room.ts";
+const db = new DatabaseSync(process.env.WORLD_DB ?? "worlds.sqlite");
+db.exec(
+  "CREATE TABLE IF NOT EXISTS edits(room TEXT,i INTEGER,b INTEGER,PRIMARY KEY(room,i))",
+);
+const save = db.prepare("INSERT OR REPLACE INTO edits VALUES(?,?,?)");
+const all = db.prepare("SELECT i,b FROM edits WHERE room=?");
+const server = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 8787 });
+const rooms = new Map<string, Set<Peer>>();
+new WebSocketServer({
+  server: server as import("node:http").Server,
+  maxPayload: 128,
+}).on("connection", (ws, req) => {
+  const room = roomId(req.url!);
+  if (!room) return ws.close(1008);
+  const peers = rooms.get(room) ?? new Set<Peer>();
+  rooms.set(room, peers);
+  const store = {
+    save: ([i, b]: Edit) => save.run(room, i, b),
+    all: () => all.all(room).map((r) => [Number(r.i), Number(r.b)] as Edit),
+  };
+  const peer: Peer = {
+    player: { id: crypto.randomUUID() },
+    update: (p) => (peer.player = p),
+    send: (b) => ws.send(b),
+  };
+  ws.on("error", () => ws.terminate());
+  if (!join(peer, [...peers], store)) return ws.close(1008);
+  peers.add(peer);
+  ws.on("message", (data, binary) => {
+    if (binary && Buffer.isBuffer(data)) receive(peer, [...peers], store, data);
+  });
+  ws.on("close", () => {
+    peers.delete(peer);
+    leave(peer.player.id, [...peers]);
+    if (!peers.size) rooms.delete(room);
+  });
+});

@@ -1,0 +1,13 @@
+{
+  "name": "voxel-frontier",
+  "main": "adapters/cloudflare/worker.ts",
+  "compatibility_date": "2026-06-01",
+  "assets": {
+    "directory": "apps/web/dist",
+    "run_worker_first": ["/ws/*", "/api/*"],
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "Island" }],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Island"] }],
+}

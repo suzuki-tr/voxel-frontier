@@ -6,3 +6,4 @@ target/
 .dev.vars*
 .terraform/
 *.tfstate*
+*.sqlite*
