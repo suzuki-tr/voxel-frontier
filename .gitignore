@@ -1,0 +1,8 @@
+node_modules/
+dist/
+target/
+.wrangler/
+.env*
+.dev.vars*
+.terraform/
+*.tfstate*

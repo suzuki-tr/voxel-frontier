@@ -1,0 +1,13 @@
+[package]
+name = "voxel-wasm"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+voxel-core = { path = "../voxel-core" }
+voxel-mesh = { path = "../voxel-mesh" }
+voxel-terrain = { path = "../voxel-terrain" }
