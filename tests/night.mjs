@@ -22,7 +22,7 @@ try {
   await p.waitForSelector("footer");
   await p.waitForSelector("aside", { state: "hidden" });
   await p.getByLabel("設定", { exact: true }).tap();
-  await p.locator("select").selectOption("night");
+  await p.locator("select").last().selectOption("night");
   await p.getByLabel("閉じる").tap();
   await p.getByLabel("ブロック一覧").tap();
   await p.getByText("照明", { exact: true }).tap();

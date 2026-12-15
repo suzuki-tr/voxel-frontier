@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { catalog, parts, labels, palette } from "../apps/web/src/blocks.ts";
 test("unique creative inventory and legacy IDs", () => {
-  assert.equal(catalog.length, 109);
-  assert.equal(new Set(catalog.map((c) => c.name)).size, 109);
+  assert.equal(catalog.length, 113);
+  assert.equal(new Set(catalog.map((c) => c.name)).size, 113);
   assert.equal(labels[22], "赤花");
   assert.equal(labels.length, palette.length);
 });

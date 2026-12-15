@@ -1,18 +1,27 @@
 // Pack block type, face direction and cell index for the renderer.
 pub fn faces(data: &[u8], chunk: usize) -> Vec<u32> {
+    let w = if data.len() == 96 * 96 * 48 {
+        96usize
+    } else {
+        192usize
+    };
+    let side = w / 16;
+    let layer = w * w;
+    let n = w as isize;
+    let stride = layer as isize;
     let mut out = vec![];
-    let x0 = chunk % 6 * 16;
-    let z0 = chunk / 6 * 16;
+    let x0 = chunk % side * 16;
+    let z0 = chunk / side * 16;
     for y in 0..48 {
         for z in z0..z0 + 16 {
             for x in x0..x0 + 16 {
-                let i = y * 9216 + z * 96 + x;
+                let i = y * layer + z * w + x;
                 let id = data[i];
                 if id == 0 {
                     continue;
                 }
-                let walls = [x == 95, x == 0, y == 47, y == 0, z == 95, z == 0];
-                for (face, delta) in [1, -1, 9216, -9216, 96, -96].iter().enumerate() {
+                let walls = [x == w - 1, x == 0, y == 47, y == 0, z == w - 1, z == 0];
+                for (face, delta) in [1, -1, stride, -stride, n, -n].iter().enumerate() {
                     if face == 3 && y == 0 {
                         continue;
                     }
@@ -26,7 +35,7 @@ pub fn faces(data: &[u8], chunk: usize) -> Vec<u32> {
                         || (next == 8 && id != 8)
                         || (21..=36).contains(&id)
                     {
-                        out.push((id as u32) << 24 | (face as u32) << 20 | i as u32);
+                        out.push((id as u32) << 24 | (face as u32) << 21 | i as u32);
                     }
                 }
             }

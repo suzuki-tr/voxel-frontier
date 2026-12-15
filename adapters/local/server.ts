@@ -1,3 +1,4 @@
+import { widthFor } from "../../packages/protocol/layout.ts";
 import { serve } from "@hono/node-server";
 import { DatabaseSync } from "node:sqlite";
 import { WebSocketServer } from "ws";
@@ -38,7 +39,8 @@ new WebSocketServer({
   if (!join(peer, [...peers], store)) return ws.close(1008);
   peers.add(peer);
   ws.on("message", (data, binary) => {
-    if (binary && Buffer.isBuffer(data)) receive(peer, [...peers], store, data);
+    if (binary && Buffer.isBuffer(data))
+      receive(peer, [...peers], store, data, widthFor(room));
   });
   ws.on("close", () => {
     peers.delete(peer);

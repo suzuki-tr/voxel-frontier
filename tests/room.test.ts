@@ -15,7 +15,7 @@ test("room limits, validation and replay", () => {
   for (const packet of [
     [9216, 3],
     [-1, 1],
-    [9216, 120],
+    [9216, 124],
     [0, 1],
     [1.5, 1],
   ])

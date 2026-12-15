@@ -43,6 +43,7 @@ export function receive(
   peers: Peer[],
   store: Storage,
   bytes: Uint8Array,
+  width = 96,
 ) {
   if (bytes.length > 128) return;
   let a: unknown;
@@ -56,9 +57,9 @@ export function receive(
     const [x, y, z, yaw] = a;
     if (
       x < 0 ||
-      x >= 96 ||
+      x >= width ||
       z < 0 ||
-      z >= 96 ||
+      z >= width ||
       y < 0 ||
       y > 52 ||
       Math.abs(yaw) > 7
@@ -69,7 +70,8 @@ export function receive(
     broadcast(peers, { type: "player", player }, player.id);
   } else if (a.length === 2 && a.every(Number.isInteger)) {
     const [i, b] = a;
-    if (i < 9216 || i >= 9216 * 48 || b < 0 || b > 119) return;
+    if (i < width * width || i >= width * width * 48 || b < 0 || b > 123)
+      return;
     const edit: Edit = [i, b];
     store.save(edit);
     broadcast(peers, { type: "edit", edit });

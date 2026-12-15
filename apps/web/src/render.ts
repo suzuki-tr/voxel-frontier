@@ -6,7 +6,7 @@ import { palette, labels, parts, glass, door } from "./blocks";
 export { labels, palette };
 function texture() {
   const canvas = document.createElement("canvas");
-  canvas.width = 16 * 120;
+  canvas.width = 16 * 124;
   canvas.height = 48;
   const c = canvas.getContext("2d")!;
   let rand = 91;
@@ -75,7 +75,7 @@ function texture() {
         c.fillStyle = "#3214";
         for (let x = 0; x < 16; x += 4) c.fillRect(x, 0, 1, 16);
       }
-      if (b >= 117) {
+      if (b >= 117 && b <= 119) {
         c.fillStyle = "#563343";
         c.fillRect(0, 0, 16, 16);
         c.fillStyle = palette[b];
@@ -85,6 +85,20 @@ function texture() {
         c.fillStyle = "#865535";
         for (const x of [1, 12])
           for (const y of [1, 12]) c.fillRect(x, y, 3, 3);
+      }
+      if (b >= 120) {
+        c.fillStyle = "#686474";
+        c.fillRect(0, 0, 16, 16);
+        for (let k = 0; k < 28; k++) {
+          c.fillStyle =
+            k % 4 === 0 ? palette[b] : k % 2 === 0 ? "#4c4a5c" : "#93919d";
+          c.fillRect(
+            Math.floor(random() * 14),
+            Math.floor(random() * 14),
+            3,
+            2,
+          );
+        }
       }
       c.restore();
     }
@@ -97,7 +111,8 @@ function texture() {
 const cube = new T.BoxGeometry();
 const corners = cube.attributes.position,
   uv = cube.attributes.uv;
-export function renderer(canvas: HTMLCanvasElement) {
+export function renderer(canvas: HTMLCanvasElement, width: number) {
+  const layer = width * width;
   const gl = new T.WebGLRenderer({ canvas, alpha: true, antialias: false });
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(71, 1, 0.04, 170);
@@ -119,6 +134,24 @@ export function renderer(canvas: HTMLCanvasElement) {
         "#include <color_vertex>\n vColor.rgb = vColor.rgb * skyTint + lamp;",
       );
   };
+  const waterMaterial = new T.MeshBasicMaterial({
+    map,
+    transparent: true,
+    opacity: 0.67,
+    side: T.DoubleSide,
+    depthWrite: false,
+    vertexColors: true,
+  });
+  const wave = { value: 0 };
+  waterMaterial.onBeforeCompile = (shader) => {
+    shader.uniforms.clock = wave;
+    shader.vertexShader =
+      "uniform float clock;\n" +
+      shader.vertexShader.replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\n transformed.y+=.045*sin(position.x*1.9+clock)*cos(position.z*1.4+clock*.65);",
+      );
+  };
   const chunks = new Map<number, T.Mesh>();
   function draw(
     chunk: number,
@@ -135,6 +168,7 @@ export function renderer(canvas: HTMLCanvasElement) {
       colors: number[] = [],
       glow: number[] = [],
       coords: number[] = [],
+      water: number[] = [],
       index: number[] = [];
     let at = 0;
     for (const packed of faces) {
@@ -142,23 +176,23 @@ export function renderer(canvas: HTMLCanvasElement) {
         rgb = emitters[level >> 4],
         intensity = (level & 15) / radius;
       const b = packed >>> 24,
-        f = (packed >> 20) & 7,
-        i = packed & 0xfffff;
-      const x = i % 96,
-        z = Math.floor(i / 96) % 96,
-        y = Math.floor(i / 9216);
+        f = (packed >> 21) & 7,
+        i = packed & 0x1fffff;
+      const x = i % width,
+        z = Math.floor(i / width) % width,
+        y = Math.floor(i / layer);
       const side = f === 2 ? 0 : f === 3 ? 2 : 1;
       let shade =
         [0.74, 0.56, 1, 0.4, 0.84, 0.65][f] * (0.94 + ((i * 37) % 17) / 170);
       if (b !== 8 && b < 21)
         for (let h = 1; h <= 7; h++) {
-          const above = cells[i + h * 9216 + Math.floor(h * 0.4)];
+          const above = cells[i + h * layer + Math.floor(h * 0.4)];
           if (above && above < 21) {
             shade *= 0.68;
             break;
           }
         }
-      for (const [ox, oy, oz, w, h, l] of parts(b, cells, i)) {
+      for (const [ox, oy, oz, w, h, l] of parts(b, cells, i, width)) {
         const start = positions.length / 3;
         for (let j = 0; j < 4; j++) {
           const k = 4 * f + j;
@@ -168,7 +202,7 @@ export function renderer(canvas: HTMLCanvasElement) {
             z + oz + (0.5 + corners.getZ(k)) * l,
           );
           colors.push(shade, shade, shade);
-          if (b >= 117) glow.push(1, 1, 1);
+          if (b >= 117 && b <= 119) glow.push(1, 1, 1);
           else
             glow.push(
               rgb[0] * intensity,
@@ -176,11 +210,11 @@ export function renderer(canvas: HTMLCanvasElement) {
               rgb[2] * intensity,
             );
           coords.push(
-            (b + 0.02 + uv.getX(k) * 0.96) / 120,
+            (b + 0.02 + uv.getX(k) * 0.96) / 124,
             1 - (side + 0.98 - uv.getY(k) * 0.96) / 3,
           );
         }
-        index.push(
+        (b === 8 ? water : index).push(
           start,
           start + 2,
           start + 1,
@@ -195,8 +229,10 @@ export function renderer(canvas: HTMLCanvasElement) {
     geo.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
     geo.setAttribute("uv", new T.Float32BufferAttribute(coords, 2));
     geo.setAttribute("lamp", new T.Float32BufferAttribute(glow, 3));
-    geo.setIndex(index);
-    const mesh = new T.Mesh(geo, material);
+    geo.setIndex(index.concat(water));
+    if (index.length) geo.addGroup(0, index.length, 0);
+    if (water.length) geo.addGroup(index.length, water.length, 1);
+    const mesh = new T.Mesh(geo, [material, waterMaterial]);
     chunks.set(chunk, mesh);
     scene.add(mesh);
   }
@@ -221,17 +257,33 @@ export function renderer(canvas: HTMLCanvasElement) {
     parent.add(m);
     return m;
   }
-  const sea = box("#43bedc", 300, 0.1, 300, 48, 8.92, 48);
+  const sea = box("#43bedc", 500, 0.1, 500, width / 2, -1, width / 2);
   const clouds = new T.Group();
   scene.add(clouds);
   const cloudMaterial = new T.MeshBasicMaterial();
   for (let i = 0; i < 42; i++) {
     const x = 48 + Math.cos(i * 23) * (35 + (i % 6) * 6),
       z = 48 + Math.sin(i * 23) * (35 + (i % 6) * 6);
-    box("#ffffff", 9 + (i % 7), 1.5, 5, x, 28 + (i % 5), z, clouds).material =
-      cloudMaterial;
-    box("#ffffff", 6, 2, 4, x + 1, 29 + (i % 5), z, clouds).material =
-      cloudMaterial;
+    box(
+      "#ffffff",
+      9 + (i % 7),
+      1.5,
+      5,
+      x,
+      (width === 192 ? 44 : 28) + (i % 5),
+      z,
+      clouds,
+    ).material = cloudMaterial;
+    box(
+      "#ffffff",
+      6,
+      2,
+      4,
+      x + 1,
+      (width === 192 ? 45 : 29) + (i % 5),
+      z,
+      clouds,
+    ).material = cloudMaterial;
   }
   const guests = new Map<string, { model: T.Group; target: T.Vector3 }>();
   function player(id: string, pos?: number[]) {
@@ -287,9 +339,9 @@ export function renderer(canvas: HTMLCanvasElement) {
       );
       mesh.scale.setScalar(0.065 + Math.random() * 0.09);
       mesh.position.set(
-        (i % 96) + 0.5,
-        Math.floor(i / 9216) + 0.5,
-        (Math.floor(i / 96) % 96) + 0.5,
+        (i % width) + 0.5,
+        Math.floor(i / layer) + 0.5,
+        (Math.floor(i / width) % width) + 0.5,
       );
       scene.add(mesh);
       debris.push({
@@ -306,6 +358,8 @@ export function renderer(canvas: HTMLCanvasElement) {
   function frame(
     now: number,
     input: {
+      distance: number;
+      underwater: boolean;
       mode: string;
       low: boolean;
       showHand: boolean;
@@ -314,9 +368,20 @@ export function renderer(canvas: HTMLCanvasElement) {
     },
   ) {
     cycle.update(input.mode, now, input.low);
+    const fog = scene.fog as T.Fog;
+    fog.near = input.underwater ? 1 : 12;
+    fog.far = input.underwater ? 16 : (input.low ? 2 : input.distance) * 16;
+    canvas.style.filter = input.underwater
+      ? "brightness(.85) saturate(1.15)"
+      : "";
+    wave.value = input.low ? 0 : now * 0.0015;
+    waterMaterial.color.copy(cycle.tint);
+    clouds.position.z = camera.position.z - 48;
+
     cloudMaterial.color.copy(cycle.tint);
     sea.material.color.set("#43bedc").multiply(cycle.tint);
-    if (!input.low) clouds.position.x = 6 * Math.sin(now / 35000);
+    if (!input.low)
+      clouds.position.x = camera.position.x - 48 + 6 * Math.sin(now / 35000);
 
     for (let j = debris.length - 1; j >= 0; j--) {
       const p = debris[j];
@@ -335,10 +400,27 @@ export function renderer(canvas: HTMLCanvasElement) {
       g.model.visible =
         g.model.position.distanceToSquared(camera.position) > 3.2;
     });
+    const horizon = fog.color.getHex();
+    if (input.underwater) {
+      fog.color.set("#18849b");
+      scene.background = fog.color;
+    }
     gl.render(scene, camera);
+    if (input.underwater) {
+      fog.color.setHex(horizon);
+      scene.background = null;
+    }
     if (input.showHand) hand.draw(gl, now, input.block, input.left);
   }
   return {
+    trim(keep: Set<number>) {
+      for (const [key, mesh] of chunks)
+        if (!keep.has(key)) {
+          scene.remove(mesh);
+          mesh.geometry.dispose();
+          chunks.delete(key);
+        }
+    },
     swing: hand.swing,
     burst,
     draw,

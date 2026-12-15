@@ -1,3 +1,4 @@
+import { widthFor, visibleChunks } from "../../../packages/protocol/layout.ts";
 import { door, flower, parts } from "./blocks";
 import { effect } from "./sound";
 import { Vector3 } from "three";
@@ -8,17 +9,20 @@ import {
   type Event as Packet,
   type Edit,
 } from "../../../packages/protocol/index.ts";
-const index = (x: number, y: number, z: number) => x + y * 9216 + z * 96;
-const chunk = (x: number, z: number) =>
-  Math.floor(x / 16) + Math.floor(z / 16) * 6;
 export function game(
   canvas: HTMLCanvasElement,
   room: string,
   status: (s: string) => void,
   count: (n: number) => void,
+  water: (on: boolean) => void,
 ) {
-  const view = renderer(canvas),
-    pos = new Vector3(48.5, 16, 67.5),
+  const width = widthFor(room),
+    layer = width * width;
+  const index = (x: number, y: number, z: number) => x + y * layer + z * width;
+  const chunk = (x: number, z: number) =>
+    Math.floor(x / 16) + Math.floor(z / 16) * (width / 16);
+  const view = renderer(canvas, width),
+    pos = new Vector3(width / 2 + 0.5, 16, width / 2 + 19.5),
     dir = new Vector3();
   let cells: Uint8Array | undefined, worker: Worker, ws: WebSocket;
   let yaw = -0.08,
@@ -42,6 +46,8 @@ export function game(
     mode: "auto",
     showHand: true,
     left: false,
+    distance: 3,
+    underwater: false,
     low: false,
     auto: true,
     sound: true,
@@ -52,6 +58,24 @@ export function game(
   const resize = () => view.resize(input.low ? 0.65 : scale);
   resize();
   window.addEventListener("resize", resize);
+  let active = new Set<number>(),
+    lastRegion = "",
+    swimming = false;
+  const distance = () => (input.low ? 2 : input.distance);
+  function stream(reset = false) {
+    const key = chunk(pos.x, pos.z) + ":" + distance();
+    if (!reset && key === lastRegion) return [];
+    lastRegion = key;
+    const next = visibleChunks(width, pos.x, pos.z, distance());
+    const fresh = next.filter((k) => reset || !active.has(k));
+    active = new Set(next);
+    view.trim(active);
+    return fresh;
+  }
+  const wet = (dy: number) =>
+    cells?.[
+      index(Math.floor(pos.x), Math.floor(pos.y + dy), Math.floor(pos.z))
+    ] === 8;
   function init(edits: Edit[]) {
     ready = false;
     cells = undefined;
@@ -60,7 +84,8 @@ export function game(
     worker = new Worker(new URL("./island.worker.ts", import.meta.url), {
       type: "module",
     });
-    let left = 36;
+    const initial = stream(true);
+    let left = initial.length;
     worker.onerror = () => status("地形生成エラー");
     worker.onmessage = ({ data }) => {
       if (data.cells) {
@@ -69,7 +94,8 @@ export function game(
         pending.length = 0;
         return;
       }
-      view.draw(data.chunk, data.faces, cells!, data.light);
+      if (active.has(data.chunk))
+        view.draw(data.chunk, data.faces, cells!, data.light);
       if (--left === 0) {
         ready = true;
         if (connected) status("");
@@ -81,19 +107,20 @@ export function game(
       seed,
       flat: room.startsWith("flat"),
       edits,
-      chunks: Array.from({ length: 36 }, (_, i) => i),
+      width,
+      chunks: initial,
     });
   }
   function apply(edit: Edit) {
     const [i, b] = edit,
-      x = i % 96,
-      z = Math.floor(i / 96) % 96;
+      x = i % width,
+      z = Math.floor(i / width) % width;
     if (cells) cells[i] = b;
     else pending.push(edit);
     const chunks = new Set([chunk(x, z)]);
     for (const d of [-1, 1]) {
-      if (x + d >= 0 && x + d < 96) chunks.add(chunk(x + d, z));
-      if (z + d >= 0 && z + d < 96) chunks.add(chunk(x, z + d));
+      if (x + d >= 0 && x + d < width) chunks.add(chunk(x + d, z));
+      if (z + d >= 0 && z + d < width) chunks.add(chunk(x, z + d));
     }
     worker.postMessage({ chunks: [...chunks], edits: [edit] });
   }
@@ -153,7 +180,7 @@ export function game(
   function collides() {
     const a = pos.x - 0.27,
       c = pos.z - 0.27;
-    if (a < 0 || a + 0.54 >= 96 || c < 0 || c + 0.54 >= 96 || pos.y < 0)
+    if (a < 0 || a + 0.54 >= width || c < 0 || c + 0.54 >= width || pos.y < 0)
       return true;
     for (
       let y = Math.max(0, Math.floor(pos.y) - 1);
@@ -165,7 +192,7 @@ export function game(
           const i = index(x, y, z),
             b = cells![i];
           if (!b || b === 8 || flower(b)) continue;
-          for (const [ox, oy, oz, w, h, l] of parts(b, cells!, i))
+          for (const [ox, oy, oz, w, h, l] of parts(b, cells!, i, width))
             if (
               a < x + ox + w &&
               a + 0.54 > x + ox &&
@@ -178,7 +205,8 @@ export function game(
         }
     return false;
   }
-  const crouched = () => !input.fly && (input.crouch || keys.has("ShiftLeft"));
+  const crouched = () =>
+    !swimming && !input.fly && (input.crouch || keys.has("ShiftLeft"));
   function move(axis: "x" | "y" | "z", amount: number) {
     if (!amount) return;
     const before = pos[axis];
@@ -195,7 +223,7 @@ export function game(
         vertical = 0;
         return;
       }
-      if (ground && !input.fly) {
+      if (ground && !input.fly && !swimming) {
         pos.y += 0.5;
         if (!collides()) return;
         pos.y -= 0.5;
@@ -210,7 +238,7 @@ export function game(
     }
   }
   function jump() {
-    if (ground && !input.fly) {
+    if (ground && !input.fly && !swimming) {
       vertical = 8;
       ground = false;
     }
@@ -241,15 +269,15 @@ export function game(
       const x = Math.floor(u),
         y = Math.floor(v),
         z = Math.floor(w);
-      if (x < 0 || x >= 96 || z < 0 || z >= 96 || y < 0) break;
+      if (x < 0 || x >= width || z < 0 || z >= width || y < 0) break;
       if (y >= 48) continue;
       const n = index(x, y, z),
-        i = door(cells![n - 9216]) ? n - 9216 : n,
+        i = door(cells![n - layer]) ? n - layer : n,
         b = cells![i];
-      const base = Math.floor(i / 9216);
+      const base = Math.floor(i / layer);
       if (
         b &&
-        parts(b, cells!, i).some(
+        parts(b, cells!, i, width).some(
           ([a, h, c, l, r, t]) =>
             u >= x + a &&
             u <= x + a + l &&
@@ -273,9 +301,9 @@ export function game(
       place &&
       old === 27 &&
       input.block === 27 &&
-      hit.previous === hit.i + 9216;
+      hit.previous === hit.i + layer;
     const i = place && !toggle && !merge ? hit.previous : hit.i;
-    if (i < 9216 || door(cells![i - 9216])) return;
+    if (i < layer || door(cells![i - layer])) return;
     let b = toggle
       ? old + (old >= 33 ? -4 : 4)
       : merge
@@ -285,7 +313,7 @@ export function game(
           : 0;
     if (!toggle && (b === 23 || b === 29))
       b += (Math.round(yaw / (Math.PI / 2)) + 8) % 4;
-    if (door(b) && (i >= 47 * 9216 || cells![i + 9216])) return;
+    if (door(b) && (i >= 47 * layer || cells![i + layer])) return;
     const before = cells![i];
     cells![i] = b;
     const inside = collides();
@@ -313,13 +341,33 @@ export function game(
         slow = 0;
       }
     }
+    const diving = !input.fly && wet(0.12);
+    if (diving !== swimming) {
+      swimming = diving;
+      water(diving);
+      input.down = false;
+      vertical = 0;
+    }
     if (!input.paused) {
       while (collides() && pos.y < 49) pos.y = Math.floor(pos.y) + 1;
       const x = input.x + Number(keys.has("KeyD")) - Number(keys.has("KeyA")),
         z = input.y + Number(keys.has("KeyS")) - Number(keys.has("KeyW"));
       const fast = input.sprint || keys.has("ControlLeft");
       const speed =
-        (dt * (input.fly ? (fast ? 14 : 7) : crouched() ? 1.8 : fast ? 8 : 5)) /
+        (dt *
+          (input.fly
+            ? fast
+              ? 14
+              : 7
+            : swimming
+              ? fast
+                ? 4.4
+                : 3
+              : crouched()
+                ? 1.8
+                : fast
+                  ? 8
+                  : 5)) /
         Math.max(1, Math.hypot(x, z));
       move("x", (Math.cos(yaw) * x + Math.sin(yaw) * z) * speed);
       move("z", (Math.cos(yaw) * z - Math.sin(yaw) * x) * speed);
@@ -327,7 +375,17 @@ export function game(
         ? (fast ? 10 : 5) *
           (Number(input.up || keys.has("Space")) -
             Number(input.down || keys.has("ShiftLeft")))
-        : Math.max(-16, vertical - 21 * dt);
+        : swimming
+          ? input.down || keys.has("ShiftLeft")
+            ? -3.8
+            : input.up || keys.has("Space")
+              ? 4.6
+              : wet(1.28)
+                ? 1.7
+                : wet(1.13)
+                  ? 0
+                  : -1.5
+          : Math.max(-16, vertical - 21 * dt);
       move("y", vertical * dt);
     }
     view.camera.position.copy(pos);
@@ -346,6 +404,9 @@ export function game(
       }
       lastSend = now;
     }
+    input.underwater = wet(crouched() ? 1.26 : 1.56);
+    const fresh = stream();
+    if (fresh.length) worker.postMessage({ chunks: fresh, edits: [] });
     view.frame(now, input);
   }
   requestAnimationFrame(frame);

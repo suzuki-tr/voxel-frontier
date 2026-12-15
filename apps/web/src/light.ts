@@ -5,7 +5,12 @@ export const emitters = [
   [0.28, 0.78, 1],
   [1, 0.26, 0.5],
 ];
-export function illuminate(cells: Uint8Array, sources: Set<number>) {
+export function illuminate(
+  cells: Uint8Array,
+  sources: Set<number>,
+  width = 96,
+) {
+  const layer = width * width;
   const field = new Uint8Array(cells.length);
   const queue: number[] = [];
   for (const i of sources) {
@@ -16,12 +21,12 @@ export function illuminate(cells: Uint8Array, sources: Set<number>) {
     const i = queue[j],
       level = field[i] & 15;
     if (level <= 1) continue;
-    for (const d of [1, -1, 96, -96, 9216, -9216]) {
+    for (const d of [1, -1, width, -width, layer, -layer]) {
       if (
-        (d === 1 && i % 96 === 95) ||
-        (d === -1 && i % 96 === 0) ||
-        (d === 96 && i % 9216 >= 9120) ||
-        (d === -96 && i % 9216 < 96)
+        (d === 1 && i % width === width - 1) ||
+        (d === -1 && i % width === 0) ||
+        (d === width && i % layer >= layer - width) ||
+        (d === -width && i % layer < width)
       )
         continue;
       const k = i + d,

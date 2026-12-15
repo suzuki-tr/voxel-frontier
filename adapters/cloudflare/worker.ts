@@ -1,3 +1,4 @@
+import { widthFor } from "../../packages/protocol/layout.ts";
 import type {
   DurableObjectNamespace,
   DurableObjectState,
@@ -20,7 +21,8 @@ declare const Response: typeof CFResponse;
 function peer(s: Socket): Peer {
   return {
     player: s.deserializeAttachment(),
-    update: (p) => s.serializeAttachment(p),
+    update: (p) =>
+      s.serializeAttachment({ ...p, width: s.deserializeAttachment().width }),
     send: (b) => s.send(b as Uint8Array<ArrayBuffer>),
   };
 }
@@ -45,17 +47,26 @@ export class Island {
       .filter((s) => s.readyState === 1)
       .map(peer);
   }
-  fetch() {
+  fetch(req: Request) {
     const [client, s] = Object.values(new WebSocketPair());
     const others = this.peers();
     this.ctx.acceptWebSocket(s);
-    s.serializeAttachment({ id: crypto.randomUUID() });
+    s.serializeAttachment({
+      id: crypto.randomUUID(),
+      width: widthFor(roomId(req.url) ?? ""),
+    });
     if (!join(peer(s), others, this)) s.close(1008, "full");
     return new Response(null, { status: 101, webSocket: client } as CFInit);
   }
   webSocketMessage(s: Socket, data: ArrayBuffer | string) {
     if (typeof data !== "string")
-      receive(peer(s), this.peers(), this, new Uint8Array(data));
+      receive(
+        peer(s),
+        this.peers(),
+        this,
+        new Uint8Array(data),
+        s.deserializeAttachment().width,
+      );
   }
   webSocketClose(s: Socket) {
     leave(peer(s).player.id, this.peers());

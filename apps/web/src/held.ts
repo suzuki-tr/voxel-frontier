@@ -38,7 +38,7 @@ export function held(map: T.Texture) {
           side = face === 2 ? 0 : face === 3 ? 2 : 1;
         uv.setXY(
           j,
-          (b + 0.02 + uv.getX(j) * 0.96) / 120,
+          (b + 0.02 + uv.getX(j) * 0.96) / 124,
           1 - (side + 0.98 - uv.getY(j) * 0.96) / 3,
         );
         const shade = [0.75, 0.51, 1, 0.42, 0.85, 0.66][face];

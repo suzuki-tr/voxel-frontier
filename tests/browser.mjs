@@ -7,7 +7,8 @@ const browser = await chromium.launch({
 });
 const url =
   (process.env.BASE_URL || "http://127.0.0.1:5173") +
-  "/?island=flat" +
+  "/?island=" +
+  (process.env.WIDE ? "wild1" : "flat") +
   crypto.randomUUID().replaceAll("-", "").slice(0, 20);
 try {
   const pages = await Promise.all(
@@ -73,10 +74,14 @@ try {
   assert.ok(
     events[1]
       .slice(start)
-      .some((e) => e.type === "player" && e.player.pos?.[2] < 67.4),
+      .some(
+        (e) =>
+          e.type === "player" &&
+          e.player.pos?.[2] < (process.env.WIDE ? 115.4 : 67.4),
+      ),
   );
   await a.getByLabel("ブロック一覧").tap();
-  assert.equal(await a.locator(".grid button").count(), 109);
+  assert.equal(await a.locator(".grid button").count(), 113);
   await a.getByPlaceholder("ブロックを検索").fill("水晶");
   await a.getByText("水晶", { exact: true }).tap();
   await a.locator("footer b").waitFor();

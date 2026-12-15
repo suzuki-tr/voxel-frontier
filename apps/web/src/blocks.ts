@@ -33,30 +33,34 @@ for (const kind of ["ガラス", "タイル", "織物", "レンガ", "塗装板"
 }
 labels.push("琥珀ランプ", "月光ランプ", "桜ランプ");
 palette.push("#ffdb83", "#a5f4ff", "#ffafd6");
+labels.push("銅鉱石", "鉄鉱石", "金鉱石", "蒼玉鉱石");
+palette.push("#ec885b", "#ded8ce", "#ffca36", "#47eaff");
 export const catalog = labels
   .map((name, id) => ({
     name,
     id,
     group:
-      id >= 117
-        ? "照明"
-        : id >= 101
-          ? "木材"
-          : id >= 85
-            ? "石材"
-            : id >= 69
-              ? "織物"
-              : id >= 53
-                ? "タイル"
-                : id >= 37
-                  ? "ガラス"
-                  : id >= 23
-                    ? "建具"
-                    : [4, 7].includes(id)
-                      ? "木材"
-                      : [3, 11, 12, 13, 14].includes(id)
-                        ? "石材"
-                        : "自然",
+      id >= 120
+        ? "鉱石"
+        : id >= 117
+          ? "照明"
+          : id >= 101
+            ? "木材"
+            : id >= 85
+              ? "石材"
+              : id >= 69
+                ? "織物"
+                : id >= 53
+                  ? "タイル"
+                  : id >= 37
+                    ? "ガラス"
+                    : id >= 23
+                      ? "建具"
+                      : [4, 7].includes(id)
+                        ? "木材"
+                        : [3, 11, 12, 13, 14].includes(id)
+                          ? "石材"
+                          : "自然",
   }))
   .filter(
     ({ id }) => id > 0 && (id <= 23 || (id >= 27 && id <= 29) || id >= 37),
@@ -67,14 +71,20 @@ export const glass = (b: number) => b >= 37 && b <= 52;
 // Local box origin and dimensions, shared by geometry and collision tests.
 type Box = [number, number, number, number, number, number];
 const unit: Box[] = [[0, 0, 0, 1, 1, 1]];
-export function parts(b: number, cells: Uint8Array, i: number): Box[] {
+export function parts(
+  b: number,
+  cells: Uint8Array,
+  i: number,
+  width = 96,
+): Box[] {
   if (flower(b)) return [[0.32, 0, 0.32, 0.36, 0.36, 0.36]];
   if (b < 23 || b > 36) return unit;
   if (b === 27) return [[0, 0, 0, 1, 0.5, 1]];
   if (b === 28) {
     const boxes: Box[] = [[0.36, 0, 0.36, 0.28, 1, 0.28]];
-    for (const d of [-96, 96, -1, 1]) {
-      if ((d === 1 && i % 96 === 95) || (d === -1 && i % 96 === 0)) continue;
+    for (const d of [-width, width, -1, 1]) {
+      if ((d === 1 && i % width === width - 1) || (d === -1 && i % width === 0))
+        continue;
       const n = cells[i + d];
       if (!n || n === 8 || flower(n)) continue;
       for (const y of [0.26, 0.7])

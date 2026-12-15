@@ -38,6 +38,7 @@ const recent = Array.from(
 ).slice(0, 12);
 localStorage.recent = JSON.stringify(recent);
 function title(id: string) {
+  if (id.startsWith("wild1")) return "探検の島";
   if (id.startsWith("flat")) return "平坦な島";
   return (
     ["こもれび", "朝凪", "しらかば", "星降り", "風待ち", "虹色"][
@@ -104,6 +105,13 @@ function App() {
   const [auto, setAuto] = useState(localStorage.auto !== "false"),
     [direct, setDirect] = useState(localStorage.direct !== "false"),
     [sound, setSound] = useState(localStorage.sound !== "false");
+  const [swimming, water] = useState(false),
+    [distance, setDistance] = useState(
+      [2, 3, 5].includes(+localStorage.distance) ? +localStorage.distance : 3,
+    );
+  useEffect(() => {
+    localStorage.distance = distance;
+  }, [distance]);
   const [mode, setMode] = useState(localStorage.skyMode || "auto"),
     [showHand, setHand] = useState(localStorage.held !== "false");
   useEffect(() => {
@@ -127,7 +135,7 @@ function App() {
   const toggle = () => setFly((v) => !v);
   useEffect(() => {
     try {
-      engine.current = game(canvas.current!, room, status, count);
+      engine.current = game(canvas.current!, room, status, count, water);
     } catch {
       status("WebGL2 対応のブラウザで開いてください");
     }
@@ -147,6 +155,7 @@ function App() {
       block: blocks[slot],
       fly,
       low,
+      distance,
       sensitivity,
     });
     g.resize();
@@ -183,6 +192,7 @@ function App() {
     slot,
     fly,
     low,
+    distance,
     sensitivity,
     auto,
     sprint,
@@ -299,7 +309,7 @@ function App() {
           <span>
             Voxel Frontier
             <small>
-              {title(room)} ・ {room.slice(0, 4)}
+              {title(room)} ・ {room.slice(-4)}
             </small>
           </span>
         </button>
@@ -345,7 +355,7 @@ function App() {
         <button aria-pressed={sprint} onClick={() => run(!sprint)}>
           {fly ? "高速" : "走る"}
         </button>
-        {!fly && (
+        {!fly && !swimming && (
           <button aria-pressed={crouch} onClick={() => sneak(!crouch)}>
             しゃがむ
           </button>
@@ -359,7 +369,7 @@ function App() {
         >
           <Feather size={20} />
         </button>
-        {fly && (
+        {(fly || swimming) && (
           <button
             aria-label="下降"
             onPointerDown={(e) => {
@@ -378,7 +388,7 @@ function App() {
             const g = engine.current!;
             g.jump();
             g.input.up = true;
-            if (performance.now() - last.current < 300) toggle();
+            if (!swimming && performance.now() - last.current < 300) toggle();
             last.current = performance.now();
           }}
           onLostPointerCapture={() => (engine.current!.input.up = false)}
@@ -470,6 +480,19 @@ function App() {
             )}
             {modal === "設定" && (
               <>
+                <label>
+                  描画距離
+                  <select
+                    style={{ font: "inherit", padding: 8 }}
+                    value={distance}
+                    onChange={(e) => setDistance(+e.target.value)}
+                  >
+                    <option value="2">近い（32）</option>
+                    <option value="3">標準（48）</option>
+                    <option value="5">遠い（80）</option>
+                  </select>
+                </label>
+                <p>省電力中は近距離固定。水中は ↑ で浮上、↓ で潜ります。</p>
                 <label>
                   空の時間帯
                   <select
@@ -599,7 +622,14 @@ function App() {
                   onClick={() => (location.search = "?island=" + newId())}
                 >
                   <Plus />
-                  新しい島を作る
+                  通常の島を作る
+                </button>
+                <button
+                  style={{ marginTop: 10 }}
+                  onClick={() => (location.search = "?island=wild1" + newId())}
+                >
+                  <Plus />
+                  探検の島を作る（面積4倍）
                 </button>
                 <button
                   style={{ marginTop: 10 }}
@@ -612,8 +642,7 @@ function App() {
                 {recent.map((id) => (
                   <a href={"?island=" + id} key={id}>
                     <Globe2 size={18} />
-                    {title(id)}　{id.slice(0, 8)}{" "}
-                    {id === room ? "・現在地" : ""}
+                    {title(id)}　{id.slice(-8)} {id === room ? "・現在地" : ""}
                   </a>
                 ))}
               </>
