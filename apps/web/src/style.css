@@ -436,3 +436,134 @@ footer button {
     padding: 12px;
   }
 }
+.socialbar {
+  position: fixed;
+  right: var(--gap);
+  top: calc(max(14px, env(safe-area-inset-top)) + 64px);
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.socialbar button {
+  position: relative;
+}
+.socialbar button[aria-pressed="true"] {
+  background: #206755;
+}
+.socialbar i {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #bcff70;
+}
+.socialbar span {
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: #162c3bdb;
+  font-size: 12px;
+  order: -1;
+}
+.world small {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  max-width: 124px;
+}
+.community {
+  text-align: left;
+}
+.line,
+.person,
+.skins {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.line input,
+.person select {
+  min-width: 0;
+  padding: 10px;
+  font-size: 16px;
+  border: 1px solid #b7ced4;
+  border-radius: 10px;
+  background: white;
+  color: #142939;
+}
+.line input {
+  flex: 1;
+}
+.skins {
+  margin: 12px 0;
+  justify-content: space-between;
+  gap: 3px;
+}
+.skins button {
+  width: 15%;
+  min-height: 40px;
+  color: #102635;
+  font-size: 18px;
+  border-radius: 10px;
+  padding: 0;
+}
+.skins button[aria-pressed="true"] {
+  outline: 2px solid #152d3a;
+  outline-offset: 1px;
+}
+.person {
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+}
+.person i {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  flex: none;
+}
+.person select,
+.person small {
+  margin-left: auto;
+  flex: none;
+  font-size: 13px;
+}
+.log {
+  height: clamp(94px, 38dvh, 380px);
+  overflow: auto;
+  background: #e5efee;
+  padding: 10px 12px;
+  border-radius: 12px;
+  margin-bottom: 12px;
+}
+.log p {
+  overflow-wrap: anywhere;
+  margin: 6px 0;
+  font-weight: 400;
+}
+.log strong {
+  color: #06765f;
+}
+button:disabled {
+  opacity: 0.5;
+}
+@media (max-width: 700px), (max-height: 530px) {
+  .world small {
+    max-width: 90px;
+  }
+  .socialbar {
+    top: calc(max(8px, env(safe-area-inset-top)) + 52px);
+  }
+  .socialbar button {
+    padding: 8px;
+    min-height: 38px;
+  }
+}
+@media (max-height: 410px) {
+  .socialbar {
+    right: auto;
+    left: 50%;
+    top: max(8px, env(safe-area-inset-top));
+    transform: translateX(-50%);
+  }
+}

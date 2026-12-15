@@ -1,3 +1,10 @@
+import { Community } from "./community";
+import {
+  managed,
+  type Social,
+  type Command,
+} from "../../../packages/protocol/social";
+import { MessagesSquare, Camera } from "lucide-react";
 import { catalog, glass } from "./blocks";
 import { unlock } from "./sound";
 import { createRoot } from "react-dom/client";
@@ -23,14 +30,16 @@ import { game } from "./game";
 import { labels, palette } from "./render";
 import "./style.css";
 
-function newId() {
+function randomId() {
   return Array.from(crypto.getRandomValues(new Uint8Array(10)), (v) =>
     v.toString(16).padStart(2, "0"),
   ).join("");
 }
+const newId = () => "v7" + randomId();
 const query = new URLSearchParams(location.search).get("island");
 const room =
   query?.match(/^[a-z0-9]{8,32}$/)?.[0] || localStorage.island || newId();
+const identity = (localStorage["identity:" + room] ??= randomId() + randomId());
 history.replaceState(null, "", "?island=" + room);
 localStorage.island = room;
 const recent = Array.from(
@@ -38,6 +47,7 @@ const recent = Array.from(
 ).slice(0, 12);
 localStorage.recent = JSON.stringify(recent);
 function title(id: string) {
+  if (localStorage["title:" + id]) return localStorage["title:" + id];
   if (id.startsWith("wild1")) return "探検の島";
   if (id.startsWith("flat")) return "平坦な島";
   return (
@@ -84,6 +94,30 @@ function Block({ id }: { id: number }) {
 type Engine = ReturnType<typeof game>;
 const touch = matchMedia("(any-pointer:coarse)").matches;
 function App() {
+  const [state, setState] = useState<Social>({
+    members: [],
+    messages: [],
+    title: "",
+  });
+  const [me, setMe] = useState(""),
+    [third, camera] = useState(localStorage.third === "1"),
+    [seen, read] = useState(0);
+  const [profile, save] = useState<Extract<Command, { action: "profile" }>>({
+    action: "profile",
+    key: identity,
+    name: localStorage.nickname || "ゲスト" + identity.slice(-3),
+    skin: Number(localStorage.skin || 0),
+  });
+  const viewer =
+    managed(room) &&
+    !state.members.some((m) => m.id === me && m.role !== "viewer");
+  const latest = state.messages.at(-1)?.seq || 0;
+  useEffect(() => {
+    localStorage.nickname = profile.name;
+    localStorage.skin = profile.skin;
+    localStorage.third = third ? "1" : "0";
+  }, [profile, third]);
+
   const canvas = useRef<HTMLCanvasElement>(null),
     engine = useRef<Engine | null>(null);
   const [message, status] = useState("接続中…"),
@@ -132,10 +166,25 @@ function App() {
   const stick = useRef<HTMLSpanElement>(null),
     last = useRef(0);
   const active = useRef<number | null>(null);
+  useEffect(() => {
+    if (modal === "チャット") read(latest);
+  }, [latest, modal]);
   const toggle = () => setFly((v) => !v);
   useEffect(() => {
     try {
-      engine.current = game(canvas.current!, room, status, count, water);
+      engine.current = game(
+        canvas.current!,
+        room,
+        status,
+        count,
+        water,
+        profile,
+        (s, id) => {
+          if (s.title) localStorage["title:" + room] = s.title;
+          setState(s);
+          setMe(id);
+        },
+      );
     } catch {
       status("WebGL2 対応のブラウザで開いてください");
     }
@@ -147,6 +196,7 @@ function App() {
       mode,
       left,
       showHand,
+      third,
       paused: !!modal,
       auto,
       sprint,
@@ -175,6 +225,8 @@ function App() {
         e.preventDefault();
         g!.jump();
       }
+      if (e.code === "KeyV") camera((v) => !v);
+      if (e.code === "KeyT") open("チャット");
       if (e.code === "KeyF") toggle();
       if (e.code === "KeyE") open("ブロック");
       if (+e.key >= 1 && +e.key <= 9) select(+e.key - 1);
@@ -201,6 +253,7 @@ function App() {
     mode,
     left,
     showHand,
+    third,
   ]);
   function move(e: PointerEvent<HTMLButtonElement>) {
     if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
@@ -314,10 +367,14 @@ function App() {
           </span>
         </button>
         <div className="spacer" />
-        <div className="users">
+        <button
+          aria-label="参加者"
+          className="users"
+          onClick={() => open("参加者")}
+        >
           <Users size={18} />
           {num}/8
-        </div>
+        </button>
         <button
           className="invite"
           onClick={() => {
@@ -332,6 +389,20 @@ function App() {
           <Settings2 />
         </button>
       </header>
+      <div className="socialbar">
+        <button aria-label="チャット" onClick={() => open("チャット")}>
+          <MessagesSquare size={19} />
+          {latest > seen && <i />}
+        </button>
+        <button
+          aria-label="三人称視点"
+          aria-pressed={third}
+          onClick={() => camera(!third)}
+        >
+          <Camera size={19} />
+        </button>
+        {viewer && me && <span>見学中</span>}
+      </div>
       <div className="cross">+</div>
       {message && <aside>{message}</aside>}
       {touch && (
@@ -395,11 +466,11 @@ function App() {
         >
           <ArrowUp />
         </button>
-        <button {...action(false)}>
+        <button disabled={viewer} {...action(false)}>
           <Pickaxe />
           壊す
         </button>
-        <button {...action(true)}>
+        <button disabled={viewer} {...action(true)}>
           <Box />
           置く
         </button>
@@ -435,6 +506,16 @@ function App() {
                 <X />
               </button>
             </h2>
+            {(modal === "参加者" || modal === "チャット") && (
+              <Community
+                state={state}
+                id={me}
+                profile={profile}
+                save={save}
+                send={(c) => engine.current?.send(c)}
+                chat={modal === "チャット"}
+              />
+            )}
             {modal === "ブロック" && (
               <>
                 <div className="tools">
@@ -583,7 +664,11 @@ function App() {
             {modal === "友達を招待" && (
               <>
                 <QRCodeSVG value={share} size={154} marginSize={2} />
-                <p>リンクを知っている人は誰でもこの島を編集できます。</p>
+                <p>
+                  {managed(room)
+                    ? "招待された人は見学者として参加します。オーナーが参加者一覧で編集を許可できます。"
+                    : "この島の参加者は全員編集できます。"}
+                </p>
                 <input
                   readOnly
                   value={share}

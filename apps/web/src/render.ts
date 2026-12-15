@@ -1,3 +1,5 @@
+import { avatar } from "./avatar";
+import type { Member } from "../../../packages/protocol/social";
 import { sky } from "./sky";
 import { held } from "./held";
 import { emitters, radius } from "./light";
@@ -285,44 +287,36 @@ export function renderer(canvas: HTMLCanvasElement, width: number) {
       clouds,
     ).material = cloudMaterial;
   }
-  const guests = new Map<string, { model: T.Group; target: T.Vector3 }>();
+  const guests = new Map<string, ReturnType<typeof avatar>>();
+  let profiles: Member[] = [],
+    self = "";
+  const poses = new Map<string, number[]>();
   function player(id: string, pos?: number[]) {
     if (!pos) return;
-    if (!guests.has(id)) {
-      const group = new T.Group();
-      box(
-        palette[13 + (parseInt(id[0], 16) % 7)],
-        0.64,
-        0.72,
-        0.36,
-        0,
-        0.86,
-        0,
-        group,
-      );
-      box("#ffcc94", 0.58, 0.55, 0.55, 0, 1.49, 0, group);
-      box("#4b3541", 0.61, 0.18, 0.6, 0, 1.75, 0, group);
-      for (const s of [-1, 1]) {
-        box("#272743", 0.09, 0.1, 0.04, s * 0.13, 1.48, -0.28, group);
-        box("#25425f", 0.23, 0.5, 0.27, s * 0.16, 0.25, 0, group);
-      }
-      scene.add(group);
-      group.position.fromArray(pos);
-      guests.set(id, { model: group, target: new T.Vector3() });
+    poses.set(id, pos);
+    const m = profiles.find((p) => p.id === id) ?? {
+      id,
+      name: "ゲスト",
+      skin: 0,
+      role: "editor",
+    };
+    let model = guests.get(id);
+    if (!model || model.name !== m.name || model.skin !== m.skin) {
+      model?.dispose();
+      model = avatar(scene, m, id === self);
+      guests.set(id, model);
     }
-    const g = guests.get(id)!;
-    g.target.fromArray(pos);
-    g.model.rotation.y = pos[3];
+    model.move(pos);
+  }
+  function members(list: Member[], id: string) {
+    profiles = list;
+    self = id;
+    poses.forEach((p, key) => player(key, p));
   }
   function remove(id: string) {
-    const g = guests.get(id);
-    if (g) {
-      scene.remove(g.model);
-      g.model.children.forEach((m) =>
-        ((m as T.Mesh).material as T.Material).dispose(),
-      );
-      guests.delete(id);
-    }
+    poses.delete(id);
+    guests.get(id)?.dispose();
+    guests.delete(id);
   }
   function resize(scale: number) {
     camera.aspect = innerWidth / innerHeight;
@@ -362,6 +356,7 @@ export function renderer(canvas: HTMLCanvasElement, width: number) {
       underwater: boolean;
       mode: string;
       low: boolean;
+      third: boolean;
       showHand: boolean;
       left: boolean;
       block: number;
@@ -395,11 +390,7 @@ export function renderer(canvas: HTMLCanvasElement, width: number) {
       }
     }
 
-    guests.forEach((g) => {
-      g.model.position.lerp(g.target, 0.32);
-      g.model.visible =
-        g.model.position.distanceToSquared(camera.position) > 3.2;
-    });
+    guests.forEach((g) => g.frame(now, camera));
     const horizon = fog.color.getHex();
     if (input.underwater) {
       fog.color.set("#18849b");
@@ -410,7 +401,8 @@ export function renderer(canvas: HTMLCanvasElement, width: number) {
       fog.color.setHex(horizon);
       scene.background = null;
     }
-    if (input.showHand) hand.draw(gl, now, input.block, input.left);
+    if (input.showHand && !input.third)
+      hand.draw(gl, now, input.block, input.left);
   }
   return {
     trim(keep: Set<number>) {
@@ -428,6 +420,7 @@ export function renderer(canvas: HTMLCanvasElement, width: number) {
     outline,
     player,
     remove,
+    members,
     guests,
     resize,
     frame,

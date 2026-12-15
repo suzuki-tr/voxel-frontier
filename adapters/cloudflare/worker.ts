@@ -1,3 +1,4 @@
+import { schema, type Query } from "../../packages/application/social.ts";
 import { widthFor } from "../../packages/protocol/layout.ts";
 import type {
   DurableObjectNamespace,
@@ -22,7 +23,11 @@ function peer(s: Socket): Peer {
   return {
     player: s.deserializeAttachment(),
     update: (p) =>
-      s.serializeAttachment({ ...p, width: s.deserializeAttachment().width }),
+      s.serializeAttachment({
+        ...p,
+        room: s.deserializeAttachment().room,
+        width: s.deserializeAttachment().width,
+      }),
     send: (b) => s.send(b as Uint8Array<ArrayBuffer>),
   };
 }
@@ -30,6 +35,7 @@ export class Island {
   ctx: DurableObjectState;
   constructor(ctx: DurableObjectState) {
     this.ctx = ctx;
+    schema.forEach((sql) => ctx.storage.sql.exec(sql));
     ctx.storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS edits(i INTEGER PRIMARY KEY,b INTEGER)",
     );
@@ -53,10 +59,18 @@ export class Island {
     this.ctx.acceptWebSocket(s);
     s.serializeAttachment({
       id: crypto.randomUUID(),
+      room: roomId(req.url),
       width: widthFor(roomId(req.url) ?? ""),
     });
     if (!join(peer(s), others, this)) s.close(1008, "full");
     return new Response(null, { status: 101, webSocket: client } as CFInit);
+  }
+  community(s: Socket) {
+    return {
+      room: s.deserializeAttachment().room ?? "legacy",
+      run: ([sql, ...params]: Query) =>
+        this.ctx.storage.sql.exec(sql, ...params).toArray(),
+    };
   }
   webSocketMessage(s: Socket, data: ArrayBuffer | string) {
     if (typeof data !== "string")
@@ -66,10 +80,11 @@ export class Island {
         this,
         new Uint8Array(data),
         s.deserializeAttachment().width,
+        this.community(s),
       );
   }
   webSocketClose(s: Socket) {
-    leave(peer(s).player.id, this.peers());
+    leave(peer(s).player.id, this.peers(), this.community(s));
   }
   webSocketError(s: Socket) {
     s.close(1011);

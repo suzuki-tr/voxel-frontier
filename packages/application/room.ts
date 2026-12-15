@@ -1,4 +1,12 @@
 import {
+  commands,
+  snapshot,
+  canEdit,
+  socialResult,
+  type Community,
+} from "./social.ts";
+import { managed, type Command } from "../protocol/social.ts";
+import {
   encode,
   decode,
   type Event,
@@ -35,7 +43,22 @@ export function join(peer: Peer, others: Peer[], store: Storage) {
   broadcast(others, { type: "player", player: peer.player });
   return true;
 }
-export function leave(id: string, peers: Peer[]) {
+function refresh(c: Community, peers: Peer[]) {
+  const state = socialResult(snapshot(c.room).map(c.run));
+  state.members = state.members.filter((m) =>
+    peers.some((p) => p.player.id === m.id),
+  );
+  broadcast(peers, { type: "social", state });
+}
+export function leave(id: string, peers: Peer[], c?: Community) {
+  if (c) {
+    c.run(["DELETE FROM guests WHERE r=? AND sid=?", c.room, id]);
+    refresh(
+      c,
+      peers.filter((p) => p.player.id !== id),
+    );
+  }
+
   broadcast(peers, { type: "leave", id }, id);
 }
 export function receive(
@@ -44,12 +67,21 @@ export function receive(
   store: Storage,
   bytes: Uint8Array,
   width = 96,
+  c?: Community,
 ) {
-  if (bytes.length > 128) return;
+  if (bytes.length > 1024) return;
   let a: unknown;
   try {
     a = decode(bytes);
   } catch {
+    return;
+  }
+  if (c && a && typeof a === "object" && !Array.isArray(a)) {
+    const ops = commands(c.room, peer.player.id, a as Command);
+    if (ops.length) {
+      ops.forEach(c.run);
+      refresh(c, peers);
+    }
     return;
   }
   if (!Array.isArray(a) || !a.every(Number.isFinite)) return;
@@ -73,7 +105,16 @@ export function receive(
     if (i < width * width || i >= width * width * 48 || b < 0 || b > 123)
       return;
     const edit: Edit = [i, b];
+    if (
+      c &&
+      managed(c.room) &&
+      !c.run(["SELECT 1 WHERE " + canEdit, c.room, peer.player.id]).length
+    ) {
+      peer.send(encode({ type: "denied" }));
+      return;
+    }
     store.save(edit);
+    broadcast(peers, { type: "swing", id: peer.player.id }, peer.player.id);
     broadcast(peers, { type: "edit", edit });
   }
 }

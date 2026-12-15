@@ -1,3 +1,8 @@
+import {
+  managed,
+  type Command,
+  type Social,
+} from "../../../packages/protocol/social";
 import { widthFor, visibleChunks } from "../../../packages/protocol/layout.ts";
 import { door, flower, parts } from "./blocks";
 import { effect } from "./sound";
@@ -15,7 +20,17 @@ export function game(
   status: (s: string) => void,
   count: (n: number) => void,
   water: (on: boolean) => void,
+  profile: Extract<Command, { action: "profile" }>,
+  report: (s: Social, id: string) => void,
 ) {
+  let self = "",
+    canBuild = !managed(room),
+    reach = 8;
+  const backward = new Vector3();
+  function send(c: Command) {
+    if (c.action === "profile") profile = c;
+    if (connected && ws.readyState === 1) ws.send(encode(c));
+  }
   const width = widthFor(room),
     layer = width * width;
   const index = (x: number, y: number, z: number) => x + y * layer + z * width;
@@ -39,6 +54,7 @@ export function game(
     y: 0,
     block: 1,
     fly: false,
+    third: false,
     up: false,
     down: false,
     paused: false,
@@ -137,12 +153,30 @@ export function game(
     ws.onmessage = ({ data }) => {
       const event = decode(new Uint8Array(data)) as Packet;
       switch (event.type) {
+        case "social":
+          canBuild =
+            !managed(room) ||
+            event.state.members.some(
+              (m) => m.id === self && m.role !== "viewer",
+            );
+          view.members(event.state.members, self);
+          report(event.state, self);
+          break;
+        case "swing":
+          view.guests.get(event.id)?.swing();
+          break;
+        case "denied":
+          ws.close();
+          break;
         case "full":
           full = true;
           status("満員です。新しい島を作成してください");
           break;
         case "hello":
+          self = event.id;
+          canBuild = !managed(room);
           connected = true;
+          send(profile);
           lastPos = "";
           status("島を生成中…");
           players.clear();
@@ -262,7 +296,7 @@ export function game(
         .normalize();
     } else view.camera.getWorldDirection(dir);
     let previous = -1;
-    for (let d = 0.02; d < 8; d += 0.025) {
+    for (let d = 0.02; d < reach; d += 0.025) {
       const u = origin.x + d * dir.x,
         v = origin.y + d * dir.y,
         w = origin.z + d * dir.z;
@@ -292,7 +326,14 @@ export function game(
     }
   }
   function edit(place: boolean, px?: number, py?: number) {
-    if (!connected || !ready || input.paused || ws.readyState !== 1) return;
+    if (
+      !canBuild ||
+      !connected ||
+      !ready ||
+      input.paused ||
+      ws.readyState !== 1
+    )
+      return;
     const hit = target(px, py);
     if (!hit) return;
     const old = cells![hit.i];
@@ -319,6 +360,7 @@ export function game(
     const inside = collides();
     cells![i] = before;
     if (inside && place) return;
+    view.guests.get(self)?.swing();
     view.swing(place);
     apply([i, b]);
     ws.send(encode([i, b]));
@@ -391,6 +433,34 @@ export function game(
     view.camera.position.copy(pos);
     view.camera.position.y += crouched() ? 1.26 : 1.56;
     view.camera.rotation.set(pitch, yaw, 0, "YXZ");
+    reach = 8;
+    if (input.third) {
+      view.player(self, [pos.x, pos.y, pos.z, yaw]);
+      view.camera.getWorldDirection(backward).negate();
+      // Offset the camera along the local right axis so the avatar clears the reticle.
+      const side =
+        (input.left ? -1 : 1) * Math.min(0.24, view.camera.aspect * 0.44);
+      backward.x += Math.cos(yaw) * side;
+      backward.z -= Math.sin(yaw) * side;
+      for (let n = 0; n < 40; n++) {
+        const v = view.camera.position;
+        const x = Math.floor(v.x + backward.x * 0.23),
+          y = Math.floor(v.y + backward.y * 0.23),
+          z = Math.floor(v.z + backward.z * 0.23);
+        const b = cells![index(x, y, z)];
+        if (
+          x < 0 ||
+          x >= width ||
+          z < 0 ||
+          z >= width ||
+          y < 0 ||
+          (b && b !== 8 && !flower(b))
+        )
+          break;
+        v.addScaledVector(backward, 0.1);
+        reach += 0.1;
+      }
+    } else if (view.guests.has(self)) view.remove(self);
     const hit = target();
     view.outline.visible = !!hit;
     if (hit) view.outline.position.set(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5);
@@ -417,5 +487,5 @@ export function game(
   });
   canvas.addEventListener("webglcontextlost", (e) => e.preventDefault());
   canvas.addEventListener("webglcontextrestored", () => location.reload());
-  return { input, keys, look, edit, jump, resize };
+  return { input, keys, look, edit, jump, resize, send };
 }
