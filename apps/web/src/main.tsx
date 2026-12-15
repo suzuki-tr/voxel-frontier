@@ -1,3 +1,5 @@
+import { catalog, glass } from "./blocks";
+import { unlock } from "./sound";
 import { createRoot } from "react-dom/client";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import {
@@ -36,6 +38,7 @@ const recent = Array.from(
 ).slice(0, 12);
 localStorage.recent = JSON.stringify(recent);
 function title(id: string) {
+  if (id.startsWith("flat")) return "平坦な島";
   return (
     ["こもれび", "朝凪", "しらかば", "星降り", "風待ち", "虹色"][
       id.charCodeAt(2) % 6
@@ -43,6 +46,26 @@ function title(id: string) {
   );
 }
 function Block({ id }: { id: number }) {
+  const shape = (
+    {
+      23: "M2 38V22H14V12H25V3H38V38Z",
+      27: "M1 20L20 12L39 20V32L20 40L1 32Z",
+      28: "M4 3H11V11H29V3H36V39H29V30H11V39H4ZM11 17V24H29V17Z",
+      29: "M7 2H33V40H7ZM12 7V17H28V7ZM24 22V26H28V22Z",
+    } as Record<number, string>
+  )[id];
+  if (shape || glass(id))
+    return (
+      <svg className="block" viewBox="0 0 40 42">
+        <path
+          fillRule="evenodd"
+          d={shape || "M3 4H37V38H3ZM7 8V34H33V8ZM12 20L22 10L24 12L14 22Z"}
+          fill={palette[id]}
+          stroke="#ffffff77"
+        />
+      </svg>
+    );
+
   return (
     <svg viewBox="0 0 40 42" className="block">
       <path fill={palette[id]} d="M20 1 39 11V31L20 41 1 31V11Z" />
@@ -66,12 +89,32 @@ function App() {
     [num, count] = useState(1),
     [modal, open] = useState(""),
     [slot, select] = useState(0),
-    [blocks, setBlocks] = useState([1, 3, 4, 7, 5, 6, 11, 14]),
+    [blocks, setBlocks] = useState<number[]>(() =>
+      JSON.parse(localStorage.bar9 || "[1,3,7,23,27,37,29,28,11]"),
+    ),
     [fly, setFly] = useState(false),
     [copied, copy] = useState(false);
   const [low, power] = useState(false),
     [left, swap] = useState(false),
     [sensitivity, sens] = useState(1);
+  const [category, setCategory] = useState("すべて"),
+    [queryText, setQuery] = useState(""),
+    [sprint, run] = useState(false),
+    [crouch, sneak] = useState(false);
+  const [auto, setAuto] = useState(localStorage.auto !== "false"),
+    [direct, setDirect] = useState(localStorage.direct !== "false"),
+    [sound, setSound] = useState(localStorage.sound !== "false");
+  const items = catalog.filter(
+    (c) =>
+      (category === "すべて" || c.group === category) &&
+      c.name.includes(queryText.trim()),
+  );
+  useEffect(() => {
+    localStorage.bar9 = JSON.stringify(blocks);
+    localStorage.auto = auto;
+    localStorage.direct = direct;
+    localStorage.sound = sound;
+  }, [blocks, auto, direct, sound]);
   const stick = useRef<HTMLSpanElement>(null),
     last = useRef(0);
   const active = useRef<number | null>(null);
@@ -88,12 +131,20 @@ function App() {
     if (!g) return;
     Object.assign(g.input, {
       paused: !!modal,
+      auto,
+      sprint,
+      crouch,
+      sound,
       block: blocks[slot],
       fly,
       low,
       sensitivity,
     });
     g.resize();
+    if (modal === "ブロック") {
+      setCategory("すべて");
+      setQuery("");
+    }
     if (modal) {
       g.keys.clear();
       document.exitPointerLock?.();
@@ -108,7 +159,7 @@ function App() {
       }
       if (e.code === "KeyF") toggle();
       if (e.code === "KeyE") open("ブロック");
-      if (+e.key >= 1 && +e.key <= 8) select(+e.key - 1);
+      if (+e.key >= 1 && +e.key <= 9) select(+e.key - 1);
     }
     const up = (e: KeyboardEvent) => g.keys.delete(e.code);
     window.addEventListener("keydown", key);
@@ -117,7 +168,7 @@ function App() {
       window.removeEventListener("keydown", key);
       window.removeEventListener("keyup", up);
     };
-  }, [modal, blocks, slot, fly, low, sensitivity]);
+  }, [modal, blocks, slot, fly, low, sensitivity, auto, sprint, crouch, sound]);
   function move(e: PointerEvent<HTMLButtonElement>) {
     if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
     const r = e.currentTarget.getBoundingClientRect(),
@@ -132,6 +183,13 @@ function App() {
     e.currentTarget.setPointerCapture(e.pointerId);
   }
   const prev = useRef([0, 0]);
+  const gesture = useRef({ x: 0, y: 0, timer: 0, tap: false });
+  function cancel() {
+    const g = gesture.current;
+    g.tap = false;
+    clearTimeout(g.timer);
+    clearInterval(g.timer);
+  }
   function down(e: PointerEvent<HTMLCanvasElement>) {
     if (active.current !== null) return;
     if (e.pointerType === "mouse" && document.pointerLockElement) {
@@ -140,6 +198,18 @@ function App() {
     }
     capture(e);
     active.current = e.pointerId;
+    if (direct && e.pointerType !== "mouse") {
+      const g = gesture.current;
+      g.x = e.clientX;
+      g.y = e.clientY;
+      g.tap = true;
+      const destroy = () => engine.current?.edit(false, g.x, g.y);
+      g.timer = window.setTimeout(() => {
+        g.tap = false;
+        destroy();
+        g.timer = window.setInterval(destroy, 240);
+      }, 350);
+    }
     prev.current = [e.clientX, e.clientY];
     if (e.pointerType === "mouse" && !touch)
       canvas.current?.requestPointerLock?.()?.catch(() => {});
@@ -163,6 +233,9 @@ function App() {
   return (
     <div
       className={left ? "left" : ""}
+      onPointerDownCapture={() => {
+        if (sound) unlock();
+      }}
       onContextMenu={(e) => e.preventDefault()}
     >
       <canvas
@@ -172,6 +245,9 @@ function App() {
           if (document.pointerLockElement)
             engine.current?.look(e.movementX, e.movementY);
           else if (active.current === e.pointerId) {
+            const g = gesture.current;
+            if (Math.hypot(e.clientX - g.x, e.clientY - g.y) > 9) cancel();
+            if (g.tap) return;
             engine.current?.look(
               e.clientX - prev.current[0],
               e.clientY - prev.current[1],
@@ -179,9 +255,20 @@ function App() {
             prev.current = [e.clientX, e.clientY];
           }
         }}
-        onLostPointerCapture={() => (active.current = null)}
-        onPointerUp={() => (active.current = null)}
-        onWheel={(e) => select((slot + (e.deltaY > 0 ? 1 : 7)) % 8)}
+        onLostPointerCapture={(e) => {
+          if (active.current === e.pointerId) {
+            cancel();
+            active.current = null;
+          }
+        }}
+        onPointerUp={(e) => {
+          if (active.current !== e.pointerId) return;
+          if (gesture.current.tap)
+            engine.current?.edit(true, e.clientX, e.clientY);
+          cancel();
+          active.current = null;
+        }}
+        onWheel={(e) => select((slot + (e.deltaY > 0 ? 1 : 8)) % 9)}
       />
       <header>
         <button className="world" onClick={() => open("ワールド")}>
@@ -231,6 +318,16 @@ function App() {
           <span ref={stick} />
         </button>
       )}
+      <div className="modes">
+        <button aria-pressed={sprint} onClick={() => run(!sprint)}>
+          {fly ? "高速" : "走る"}
+        </button>
+        {!fly && (
+          <button aria-pressed={crouch} onClick={() => sneak(!crouch)}>
+            しゃがむ
+          </button>
+        )}
+      </div>
       <div className="actions">
         <button
           aria-label="飛行"
@@ -306,23 +403,74 @@ function App() {
               </button>
             </h2>
             {modal === "ブロック" && (
-              <div className="grid">
-                {labels.slice(1).map((name, i) => (
-                  <button
-                    key={name}
-                    onClick={() => {
-                      setBlocks(blocks.map((b, j) => (slot === j ? i + 1 : b)));
-                      open("");
-                    }}
-                  >
-                    <Block id={i + 1} />
-                    {name}
-                  </button>
-                ))}
-              </div>
+              <>
+                <div className="tools">
+                  <input
+                    type="search"
+                    value={queryText}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder="ブロックを検索"
+                  />
+                  <div className="tabs">
+                    {["すべて", ...new Set(catalog.map((c) => c.group))].map(
+                      (c) => (
+                        <button
+                          key={c}
+                          className={category === c ? "chosen" : ""}
+                          onClick={() => setCategory(c)}
+                        >
+                          {c}
+                        </button>
+                      ),
+                    )}
+                  </div>
+                  <small>
+                    スロット {slot + 1} ・ {labels[blocks[slot]]} を入れ替え
+                  </small>
+                </div>
+                <div className="grid">
+                  {items.map(({ id, name }) => (
+                    <button
+                      key={id}
+                      onClick={() => {
+                        setBlocks(blocks.map((b, j) => (slot === j ? id : b)));
+                        open("");
+                      }}
+                    >
+                      <Block id={id} />
+                      {name}
+                    </button>
+                  ))}
+                </div>
+                {!items.length && <p>該当するブロックがありません</p>}
+              </>
             )}
             {modal === "設定" && (
               <>
+                <label>
+                  タップ設置・長押し破壊
+                  <input
+                    type="checkbox"
+                    checked={direct}
+                    onChange={() => setDirect(!direct)}
+                  />
+                </label>
+                <label>
+                  自動ジャンプ
+                  <input
+                    type="checkbox"
+                    checked={auto}
+                    onChange={() => setAuto(!auto)}
+                  />
+                </label>
+                <label>
+                  効果音
+                  <input
+                    type="checkbox"
+                    checked={sound}
+                    onChange={() => setSound(!sound)}
+                  />
+                </label>
                 <label>
                   省電力モード
                   <input
@@ -351,7 +499,8 @@ function App() {
                   />
                 </label>
                 <p>
-                  画面をドラッグして見回し、中央の ＋
+                  ドアは設置操作で開閉。しゃがむと足場の端で止まります。画面をドラッグして見回し、中央の
+                  ＋
                   で狙います。羽根で飛行、矢印で上下、壊す・置くは長押しで連続操作できます。
                 </p>
                 <p>
@@ -407,6 +556,13 @@ function App() {
                 >
                   <Plus />
                   新しい島を作る
+                </button>
+                <button
+                  style={{ marginTop: 10 }}
+                  onClick={() => (location.search = "?island=flat" + newId())}
+                >
+                  <Plus />
+                  平坦な島を作る
                 </button>
                 <p>最近の島 ・ 編集は自動保存されます</p>
                 {recent.map((id) => (

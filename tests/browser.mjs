@@ -7,8 +7,8 @@ const browser = await chromium.launch({
 });
 const url =
   (process.env.BASE_URL || "http://127.0.0.1:5173") +
-  "/?island=" +
-  crypto.randomUUID().replaceAll("-", "");
+  "/?island=flat" +
+  crypto.randomUUID().replaceAll("-", "").slice(0, 20);
 try {
   const pages = await Promise.all(
     [0, 1].map(() =>
@@ -35,7 +35,7 @@ try {
   }
   const [a, b] = pages;
   await a.getByText("2/8").waitFor();
-  await a.getByText("置く").tap();
+  await a.touchscreen.tap(370, 188);
   await b.waitForTimeout(1200);
   const first = events[1].find((e) => e.type === "edit");
   assert.equal(first?.edit[1], 1);
@@ -45,9 +45,18 @@ try {
   assert.deepEqual(events[1].filter((e) => e.type === "hello").at(-1).edits, [
     first.edit,
   ]);
-  await a.getByText("壊す").tap();
+  const touch = await a.context().newCDPSession(a);
+  await touch.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ x: 370, y: 188 }],
+  });
+  await a.waitForTimeout(440);
+  await touch.send("Input.dispatchTouchEvent", {
+    type: "touchEnd",
+    touchPoints: [],
+  });
   await b.waitForTimeout(1100);
-  assert.deepEqual(events[1].filter((e) => e.type === "edit").at(-1).edit, [
+  assert.deepEqual(events[1].filter((e) => e.type === "edit")[1].edit, [
     first.edit[0],
     0,
   ]);
@@ -67,7 +76,12 @@ try {
       .some((e) => e.type === "player" && e.player.pos?.[2] < 67.4),
   );
   await a.getByLabel("ブロック一覧").tap();
+  assert.equal(await a.locator(".grid button").count(), 106);
+  await a.getByPlaceholder("ブロックを検索").fill("水晶");
   await a.getByText("水晶", { exact: true }).tap();
+  await a.locator("footer b").waitFor();
+  assert.equal(await a.locator("footer b").innerText(), "水晶");
+  await a.reload();
   await a.locator("footer b").waitFor();
   assert.equal(await a.locator("footer b").innerText(), "水晶");
   await a.getByText("招待").tap();
