@@ -39,6 +39,9 @@ export function game(
     down: false,
     paused: false,
     sensitivity: 1,
+    mode: "auto",
+    showHand: true,
+    left: false,
     low: false,
     auto: true,
     sound: true,
@@ -66,7 +69,7 @@ export function game(
         pending.length = 0;
         return;
       }
-      view.draw(data.chunk, data.faces, cells!);
+      view.draw(data.chunk, data.faces, cells!, data.light);
       if (--left === 0) {
         ready = true;
         if (connected) status("");
@@ -288,6 +291,7 @@ export function game(
     const inside = collides();
     cells![i] = before;
     if (inside && place) return;
+    view.swing(place);
     apply([i, b]);
     ws.send(encode([i, b]));
     if (input.sound) effect(place ? b : before, place);
@@ -342,7 +346,7 @@ export function game(
       }
       lastSend = now;
     }
-    view.frame();
+    view.frame(now, input);
   }
   requestAnimationFrame(frame);
   window.addEventListener("blur", () => {

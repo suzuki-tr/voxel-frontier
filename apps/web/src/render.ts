@@ -1,3 +1,6 @@
+import { sky } from "./sky";
+import { held } from "./held";
+import { emitters, radius } from "./light";
 import * as T from "three";
 import { palette, labels, parts, glass, door } from "./blocks";
 export { labels, palette };
@@ -72,6 +75,17 @@ function texture() {
         c.fillStyle = "#3214";
         for (let x = 0; x < 16; x += 4) c.fillRect(x, 0, 1, 16);
       }
+      if (b >= 117) {
+        c.fillStyle = "#563343";
+        c.fillRect(0, 0, 16, 16);
+        c.fillStyle = palette[b];
+        c.fillRect(1, 1, 14, 14);
+        c.fillStyle = "#ffffee";
+        c.fillRect(4, 4, 8, 8);
+        c.fillStyle = "#865535";
+        for (const x of [1, 12])
+          for (const y of [1, 12]) c.fillRect(x, y, 3, 3);
+      }
       c.restore();
     }
   const map = new T.CanvasTexture(canvas);
@@ -94,8 +108,24 @@ export function renderer(canvas: HTMLCanvasElement) {
       vertexColors: true,
       alphaTest: 0.5,
     });
+  const cycle = sky(scene, camera, canvas),
+    hand = held(map);
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.skyTint = { value: cycle.tint };
+    shader.vertexShader =
+      "attribute vec3 lamp; uniform vec3 skyTint;\n" +
+      shader.vertexShader.replace(
+        "#include <color_vertex>",
+        "#include <color_vertex>\n vColor.rgb = vColor.rgb * skyTint + lamp;",
+      );
+  };
   const chunks = new Map<number, T.Mesh>();
-  function draw(chunk: number, faces: Uint32Array, cells: Uint8Array) {
+  function draw(
+    chunk: number,
+    faces: Uint32Array,
+    cells: Uint8Array,
+    light: Uint8Array,
+  ) {
     const old = chunks.get(chunk);
     if (old) {
       scene.remove(old);
@@ -103,9 +133,14 @@ export function renderer(canvas: HTMLCanvasElement) {
     }
     const positions: number[] = [],
       colors: number[] = [],
+      glow: number[] = [],
       coords: number[] = [],
       index: number[] = [];
+    let at = 0;
     for (const packed of faces) {
+      const level = light[at++],
+        rgb = emitters[level >> 4],
+        intensity = (level & 15) / radius;
       const b = packed >>> 24,
         f = (packed >> 20) & 7,
         i = packed & 0xfffff;
@@ -133,6 +168,13 @@ export function renderer(canvas: HTMLCanvasElement) {
             z + oz + (0.5 + corners.getZ(k)) * l,
           );
           colors.push(shade, shade, shade);
+          if (b >= 117) glow.push(1, 1, 1);
+          else
+            glow.push(
+              rgb[0] * intensity,
+              rgb[1] * intensity,
+              rgb[2] * intensity,
+            );
           coords.push(
             (b + 0.02 + uv.getX(k) * 0.96) / 120,
             1 - (side + 0.98 - uv.getY(k) * 0.96) / 3,
@@ -152,6 +194,7 @@ export function renderer(canvas: HTMLCanvasElement) {
     geo.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
     geo.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
     geo.setAttribute("uv", new T.Float32BufferAttribute(coords, 2));
+    geo.setAttribute("lamp", new T.Float32BufferAttribute(glow, 3));
     geo.setIndex(index);
     const mesh = new T.Mesh(geo, material);
     chunks.set(chunk, mesh);
@@ -176,13 +219,19 @@ export function renderer(canvas: HTMLCanvasElement) {
     m.scale.set(w, h, d);
     m.position.set(x, y, z);
     parent.add(m);
+    return m;
   }
-  box("#43bedc", 300, 0.1, 300, 48, 8.92, 48);
+  const sea = box("#43bedc", 300, 0.1, 300, 48, 8.92, 48);
+  const clouds = new T.Group();
+  scene.add(clouds);
+  const cloudMaterial = new T.MeshBasicMaterial();
   for (let i = 0; i < 42; i++) {
     const x = 48 + Math.cos(i * 23) * (35 + (i % 6) * 6),
       z = 48 + Math.sin(i * 23) * (35 + (i % 6) * 6);
-    box("#ffffff", 9 + (i % 7), 1.5, 5, x, 28 + (i % 5), z);
-    box("#ffffff", 6, 2, 4, x + 1, 29 + (i % 5), z);
+    box("#ffffff", 9 + (i % 7), 1.5, 5, x, 28 + (i % 5), z, clouds).material =
+      cloudMaterial;
+    box("#ffffff", 6, 2, 4, x + 1, 29 + (i % 5), z, clouds).material =
+      cloudMaterial;
   }
   const guests = new Map<string, { model: T.Group; target: T.Vector3 }>();
   function player(id: string, pos?: number[]) {
@@ -254,7 +303,21 @@ export function renderer(canvas: HTMLCanvasElement) {
       });
     }
   }
-  function frame() {
+  function frame(
+    now: number,
+    input: {
+      mode: string;
+      low: boolean;
+      showHand: boolean;
+      left: boolean;
+      block: number;
+    },
+  ) {
+    cycle.update(input.mode, now, input.low);
+    cloudMaterial.color.copy(cycle.tint);
+    sea.material.color.set("#43bedc").multiply(cycle.tint);
+    if (!input.low) clouds.position.x = 6 * Math.sin(now / 35000);
+
     for (let j = debris.length - 1; j >= 0; j--) {
       const p = debris[j];
       p.v.y -= 0.009;
@@ -273,8 +336,10 @@ export function renderer(canvas: HTMLCanvasElement) {
         g.model.position.distanceToSquared(camera.position) > 3.2;
     });
     gl.render(scene, camera);
+    if (input.showHand) hand.draw(gl, now, input.block, input.left);
   }
   return {
+    swing: hand.swing,
     burst,
     draw,
     camera,

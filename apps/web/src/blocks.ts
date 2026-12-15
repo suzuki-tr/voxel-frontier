@@ -31,28 +31,32 @@ for (const kind of ["ガラス", "タイル", "織物", "レンガ", "塗装板"
     palette.push("#" + tones[j]);
   });
 }
+labels.push("琥珀ランプ", "月光ランプ", "桜ランプ");
+palette.push("#ffdb83", "#a5f4ff", "#ffafd6");
 export const catalog = labels
   .map((name, id) => ({
     name,
     id,
     group:
-      id >= 101
-        ? "木材"
-        : id >= 85
-          ? "石材"
-          : id >= 69
-            ? "織物"
-            : id >= 53
-              ? "タイル"
-              : id >= 37
-                ? "ガラス"
-                : id >= 23
-                  ? "建具"
-                  : [4, 7].includes(id)
-                    ? "木材"
-                    : [3, 11, 12, 13, 14].includes(id)
-                      ? "石材"
-                      : "自然",
+      id >= 117
+        ? "照明"
+        : id >= 101
+          ? "木材"
+          : id >= 85
+            ? "石材"
+            : id >= 69
+              ? "織物"
+              : id >= 53
+                ? "タイル"
+                : id >= 37
+                  ? "ガラス"
+                  : id >= 23
+                    ? "建具"
+                    : [4, 7].includes(id)
+                      ? "木材"
+                      : [3, 11, 12, 13, 14].includes(id)
+                        ? "石材"
+                        : "自然",
   }))
   .filter(
     ({ id }) => id > 0 && (id <= 23 || (id >= 27 && id <= 29) || id >= 37),

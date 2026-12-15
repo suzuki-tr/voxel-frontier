@@ -104,6 +104,12 @@ function App() {
   const [auto, setAuto] = useState(localStorage.auto !== "false"),
     [direct, setDirect] = useState(localStorage.direct !== "false"),
     [sound, setSound] = useState(localStorage.sound !== "false");
+  const [mode, setMode] = useState(localStorage.skyMode || "auto"),
+    [showHand, setHand] = useState(localStorage.held !== "false");
+  useEffect(() => {
+    localStorage.skyMode = mode;
+    localStorage.held = showHand;
+  }, [mode, showHand]);
   const items = catalog.filter(
     (c) =>
       (category === "すべて" || c.group === category) &&
@@ -130,6 +136,9 @@ function App() {
     const g = engine.current;
     if (!g) return;
     Object.assign(g.input, {
+      mode,
+      left,
+      showHand,
       paused: !!modal,
       auto,
       sprint,
@@ -168,7 +177,21 @@ function App() {
       window.removeEventListener("keydown", key);
       window.removeEventListener("keyup", up);
     };
-  }, [modal, blocks, slot, fly, low, sensitivity, auto, sprint, crouch, sound]);
+  }, [
+    modal,
+    blocks,
+    slot,
+    fly,
+    low,
+    sensitivity,
+    auto,
+    sprint,
+    crouch,
+    sound,
+    mode,
+    left,
+    showHand,
+  ]);
   function move(e: PointerEvent<HTMLButtonElement>) {
     if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
     const r = e.currentTarget.getBoundingClientRect(),
@@ -447,6 +470,27 @@ function App() {
             )}
             {modal === "設定" && (
               <>
+                <label>
+                  空の時間帯
+                  <select
+                    style={{ font: "inherit", padding: 8, borderRadius: 9 }}
+                    value={mode}
+                    onChange={(e) => setMode(e.target.value)}
+                  >
+                    <option value="auto">自動（12分周期）</option>
+                    <option value="day">昼</option>
+                    <option value="sunset">夕方</option>
+                    <option value="night">夜</option>
+                  </select>
+                </label>
+                <label>
+                  手元にブロックを表示
+                  <input
+                    type="checkbox"
+                    checked={showHand}
+                    onChange={() => setHand(!showHand)}
+                  />
+                </label>
                 <label>
                   タップ設置・長押し破壊
                   <input

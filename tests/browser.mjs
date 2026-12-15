@@ -76,7 +76,7 @@ try {
       .some((e) => e.type === "player" && e.player.pos?.[2] < 67.4),
   );
   await a.getByLabel("ブロック一覧").tap();
-  assert.equal(await a.locator(".grid button").count(), 106);
+  assert.equal(await a.locator(".grid button").count(), 109);
   await a.getByPlaceholder("ブロックを検索").fill("水晶");
   await a.getByText("水晶", { exact: true }).tap();
   await a.locator("footer b").waitFor();
