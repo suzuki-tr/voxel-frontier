@@ -1,21 +1,15 @@
 import * as T from "three";
-export const labels =
-  "空気 草地 土 岩 原木 砂 若葉 板材 水 桜 雪 レンガ 黒曜石 金 水晶 ラベンダー 桃色 白壁 青タイル 橙 苔 黄花 赤花".split(
-    " ",
-  );
-export const palette =
-  "000000 91cd50 986340 93959c 89542e f9dc94 4bad60 d59954 32bddb f991b3 f6faff c45b46 423959 f7ba34 55dfcc a099f2 ff9895 fff4db 397adc f78940 398568 ffd240 ff5355"
-    .split(" ")
-    .map((c) => "#" + c);
+import { palette, labels, parts, glass, door } from "./blocks";
+export { labels, palette };
 function texture() {
   const canvas = document.createElement("canvas");
-  canvas.width = 16 * 24;
+  canvas.width = 16 * 120;
   canvas.height = 48;
   const c = canvas.getContext("2d")!;
   let rand = 91;
   const random = () =>
     (rand = (Math.imul(1664525, rand) + 1013904223) >>> 0) / 4294967296;
-  for (let b = 1; b <= 22; b++)
+  for (let b = 1; b < labels.length; b++)
     for (let side = 0; side < 3; side++) {
       c.save();
       c.translate(16 * b, side * 16);
@@ -41,12 +35,42 @@ function texture() {
           b === 4 && side ? 7 : 1 + Math.floor(random() * 2),
         );
       }
-      if (b === 7 || b === 11) {
+      if (b === 7 || b === 11 || (b >= 23 && b <= 28) || b >= 85) {
         c.fillStyle = b === 7 ? "#754726" : "#f5cca1";
         for (let y = 0; y < 16; y += 4) {
           c.fillRect(0, y, 16, 1);
           c.fillRect((y * 2) % 16, y, 1, 4);
         }
+      }
+      if (glass(b)) {
+        c.clearRect(1, 1, 14, 14);
+        c.globalAlpha = 0.24;
+        c.fillRect(1, 1, 14, 14);
+        c.fillStyle = "#fff";
+        c.globalAlpha = 0.8;
+        c.fillRect(4, 3, 1, 5);
+        c.fillRect(6, 3, 1, 3);
+      }
+      if (door(b)) {
+        c.fillStyle = "#654123";
+        c.fillRect(1, 1, 14, 14);
+        c.fillStyle = "#b37745";
+        c.fillRect(2, 2, 12, 12);
+        c.clearRect(4, 3, 8, 4);
+        c.fillStyle = "#ffe090";
+        c.fillRect(11, 8, 2, 1);
+      }
+      if (b >= 53 && b < 69) {
+        c.strokeStyle = "#0005";
+        c.strokeRect(0.5, 0.5, 15, 15);
+      }
+      if (b >= 69 && b < 85) {
+        c.fillStyle = "#fff3";
+        for (let x = 0; x < 16; x += 2) c.fillRect(x, 0, 1, 16);
+      }
+      if (b >= 101) {
+        c.fillStyle = "#3214";
+        for (let x = 0; x < 16; x += 4) c.fillRect(x, 0, 1, 16);
       }
       c.restore();
     }
@@ -65,7 +89,11 @@ export function renderer(canvas: HTMLCanvasElement) {
     camera = new T.PerspectiveCamera(71, 1, 0.04, 170);
   scene.fog = new T.Fog("#d2f6ff", 31, 85);
   const map = texture(),
-    material = new T.MeshBasicMaterial({ map, vertexColors: true });
+    material = new T.MeshBasicMaterial({
+      map,
+      vertexColors: true,
+      alphaTest: 0.5,
+    });
   const chunks = new Map<number, T.Mesh>();
   function draw(chunk: number, faces: Uint32Array, cells: Uint8Array) {
     const old = chunks.get(chunk);
@@ -95,22 +123,30 @@ export function renderer(canvas: HTMLCanvasElement) {
             break;
           }
         }
-      const start = positions.length / 3;
-      for (let j = 0; j < 4; j++) {
-        const k = 4 * f + j;
-        const size = b >= 21 ? 0.36 : 1;
-        positions.push(
-          x + 0.5 + corners.getX(k) * size,
-          y + (b >= 21 ? 0.19 : 0.5) + corners.getY(k) * size,
-          z + 0.5 + corners.getZ(k) * size,
-        );
-        colors.push(shade, shade, shade);
-        coords.push(
-          (b + 0.02 + uv.getX(k) * 0.96) / 24,
-          1 - (side + 0.98 - uv.getY(k) * 0.96) / 3,
+      for (const [ox, oy, oz, w, h, l] of parts(b, cells, i)) {
+        const start = positions.length / 3;
+        for (let j = 0; j < 4; j++) {
+          const k = 4 * f + j;
+          positions.push(
+            x + ox + (0.5 + corners.getX(k)) * w,
+            y + oy + (0.5 + corners.getY(k)) * h,
+            z + oz + (0.5 + corners.getZ(k)) * l,
+          );
+          colors.push(shade, shade, shade);
+          coords.push(
+            (b + 0.02 + uv.getX(k) * 0.96) / 120,
+            1 - (side + 0.98 - uv.getY(k) * 0.96) / 3,
+          );
+        }
+        index.push(
+          start,
+          start + 2,
+          start + 1,
+          start + 2,
+          start + 3,
+          start + 1,
         );
       }
-      index.push(start, start + 2, start + 1, start + 2, start + 3, start + 1);
     }
     const geo = new T.BufferGeometry();
     geo.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
@@ -193,7 +229,44 @@ export function renderer(canvas: HTMLCanvasElement) {
     gl.setPixelRatio(Math.min(devicePixelRatio, 1.6) * scale);
     gl.setSize(innerWidth, innerHeight, false);
   }
+  const debris: { mesh: T.Mesh; v: T.Vector3; life: number }[] = [];
+  function burst(i: number, b: number) {
+    for (let j = 0; j < 7; j++) {
+      const mesh = new T.Mesh(
+        cube,
+        new T.MeshBasicMaterial({ color: palette[b] }),
+      );
+      mesh.scale.setScalar(0.065 + Math.random() * 0.09);
+      mesh.position.set(
+        (i % 96) + 0.5,
+        Math.floor(i / 9216) + 0.5,
+        (Math.floor(i / 96) % 96) + 0.5,
+      );
+      scene.add(mesh);
+      debris.push({
+        mesh,
+        v: new T.Vector3(
+          Math.random() - 0.5,
+          Math.random(),
+          Math.random() - 0.5,
+        ).multiplyScalar(0.12),
+        life: 20,
+      });
+    }
+  }
   function frame() {
+    for (let j = debris.length - 1; j >= 0; j--) {
+      const p = debris[j];
+      p.v.y -= 0.009;
+      p.mesh.position.add(p.v);
+      p.mesh.scale.multiplyScalar(0.95);
+      if (!--p.life) {
+        scene.remove(p.mesh);
+        (p.mesh.material as T.Material).dispose();
+        debris.splice(j, 1);
+      }
+    }
+
     guests.forEach((g) => {
       g.model.position.lerp(g.target, 0.32);
       g.model.visible =
@@ -201,5 +274,15 @@ export function renderer(canvas: HTMLCanvasElement) {
     });
     gl.render(scene, camera);
   }
-  return { draw, camera, outline, player, remove, guests, resize, frame };
+  return {
+    burst,
+    draw,
+    camera,
+    outline,
+    player,
+    remove,
+    guests,
+    resize,
+    frame,
+  };
 }

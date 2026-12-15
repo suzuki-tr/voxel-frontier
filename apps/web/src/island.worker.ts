@@ -13,6 +13,12 @@ self.onmessage = async ({ data }) => {
   await ready;
   if (data.seed !== undefined) ptr = engine.generate(data.seed);
   const cells = new Uint8Array(engine.memory.buffer, ptr, 96 * 96 * 48);
+  if (data.flat) {
+    cells.fill(0);
+    cells.fill(3, 0, 13 * 9216);
+    cells.fill(2, 13 * 9216, 15 * 9216);
+    cells.fill(1, 15 * 9216, 16 * 9216);
+  }
   for (const [i, b] of data.edits) cells[i] = b;
   if (data.seed !== undefined) self.postMessage({ cells });
   for (const chunk of data.chunks) {

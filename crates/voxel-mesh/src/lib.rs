@@ -21,7 +21,11 @@ pub fn faces(data: &[u8], chunk: usize) -> Vec<u32> {
                     } else {
                         data[(i as isize + delta) as usize]
                     };
-                    if next == 0 || next >= 21 || (next == 8 && id != 8) || id >= 21 {
+                    if next == 0
+                        || (21..=52).contains(&next) && (next != id || id < 37)
+                        || (next == 8 && id != 8)
+                        || (21..=36).contains(&id)
+                    {
                         out.push((id as u32) << 24 | (face as u32) << 20 | i as u32);
                     }
                 }

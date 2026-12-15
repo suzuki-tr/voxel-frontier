@@ -1,3 +1,5 @@
+import { door, flower, parts } from "./blocks";
+import { effect } from "./sound";
 import { Vector3 } from "three";
 import { renderer } from "./render";
 import {
@@ -38,6 +40,10 @@ export function game(
     paused: false,
     sensitivity: 1,
     low: false,
+    auto: true,
+    sound: true,
+    sprint: false,
+    crouch: false,
   };
   let scale = 1;
   const resize = () => view.resize(input.low ? 0.65 : scale);
@@ -70,6 +76,7 @@ export function game(
     for (const c of room) seed = (Math.imul(seed, 31) + c.charCodeAt(0)) >>> 0;
     worker.postMessage({
       seed,
+      flat: room.startsWith("flat"),
       edits,
       chunks: Array.from({ length: 36 }, (_, i) => i),
     });
@@ -125,7 +132,8 @@ export function game(
           view.remove(event.id);
           break;
         case "edit":
-          apply(event.edit);
+          if (!cells || cells[event.edit[0]] !== event.edit[1])
+            apply(event.edit);
           break;
       }
       count(players.size + 1);
@@ -139,35 +147,64 @@ export function game(
     };
   }
   connect();
-  function solid(x: number, y: number, z: number) {
-    if (x < 0 || z < 0 || x >= 96 || z >= 96 || y < 0) return true;
-    const b = cells?.[index(x, y, z)];
-    return !!b && b !== 8 && b < 21;
-  }
   function collides() {
-    for (const dx of [-0.27, 0.27])
-      for (const dz of [-0.27, 0.27])
-        for (const dy of [0.01, 0.9, 1.74])
-          if (
-            solid(
-              Math.floor(pos.x + dx),
-              Math.floor(pos.y + dy),
-              Math.floor(pos.z + dz),
+    const a = pos.x - 0.27,
+      c = pos.z - 0.27;
+    if (a < 0 || a + 0.54 >= 96 || c < 0 || c + 0.54 >= 96 || pos.y < 0)
+      return true;
+    for (
+      let y = Math.max(0, Math.floor(pos.y) - 1);
+      y <= Math.floor(pos.y + 1.74);
+      y++
+    )
+      for (let z = Math.floor(c); z <= Math.floor(c + 0.54); z++)
+        for (let x = Math.floor(a); x <= Math.floor(a + 0.54); x++) {
+          const i = index(x, y, z),
+            b = cells![i];
+          if (!b || b === 8 || flower(b)) continue;
+          for (const [ox, oy, oz, w, h, l] of parts(b, cells!, i))
+            if (
+              a < x + ox + w &&
+              a + 0.54 > x + ox &&
+              c < z + oz + l &&
+              c + 0.54 > z + oz &&
+              pos.y + 0.001 < y + oy + h &&
+              pos.y + 1.74 > y + oy
             )
-          )
-            return true;
+              return true;
+        }
     return false;
   }
+  const crouched = () => !input.fly && (input.crouch || keys.has("ShiftLeft"));
   function move(axis: "x" | "y" | "z", amount: number) {
+    if (!amount) return;
     const before = pos[axis];
     pos[axis] += amount;
     if (collides() || pos.y > 49) {
-      pos[axis] = before;
       if (axis === "y") {
+        pos.y = before;
         ground = amount < 0;
+        if (ground) {
+          const floor = Math.floor((before + 0.001) * 2) / 2;
+          pos.y = floor;
+          if (collides()) pos.y = before;
+        }
         vertical = 0;
+        return;
       }
+      if (ground && !input.fly) {
+        pos.y += 0.5;
+        if (!collides()) return;
+        pos.y -= 0.5;
+        if (input.auto && !crouched()) jump();
+      }
+      pos[axis] = before;
     } else if (axis === "y") ground = false;
+    else if (ground && crouched()) {
+      pos.y -= 0.1;
+      if (!collides()) pos[axis] = before;
+      pos.y += 0.1;
+    }
   }
   function jump() {
     if (ground && !input.fly) {
@@ -183,33 +220,78 @@ export function game(
       Math.min(1.55, pitch - dy * 0.004 * input.sensitivity),
     );
   }
-  function target() {
-    view.camera.getWorldDirection(dir);
+  function target(px?: number, py?: number) {
+    const origin = view.camera.position;
+    if (px !== undefined && py !== undefined) {
+      view.camera.updateMatrixWorld();
+      dir
+        .set((px / innerWidth) * 2 - 1, 1 - (py / innerHeight) * 2, 0.5)
+        .unproject(view.camera)
+        .sub(origin)
+        .normalize();
+    } else view.camera.getWorldDirection(dir);
     let previous = -1;
-    for (let d = 0; d < 8; d += 0.04) {
-      const x = Math.floor(pos.x + d * dir.x),
-        y = Math.floor(pos.y + 1.56 + d * dir.y),
-        z = Math.floor(pos.z + d * dir.z);
+    for (let d = 0.02; d < 8; d += 0.025) {
+      const u = origin.x + d * dir.x,
+        v = origin.y + d * dir.y,
+        w = origin.z + d * dir.z;
+      const x = Math.floor(u),
+        y = Math.floor(v),
+        z = Math.floor(w);
       if (x < 0 || x >= 96 || z < 0 || z >= 96 || y < 0) break;
       if (y >= 48) continue;
-      const i = index(x, y, z);
-      if (cells?.[i]) return { x, y, z, i, previous };
-      previous = i;
+      const n = index(x, y, z),
+        i = door(cells![n - 9216]) ? n - 9216 : n,
+        b = cells![i];
+      const base = Math.floor(i / 9216);
+      if (
+        b &&
+        parts(b, cells!, i).some(
+          ([a, h, c, l, r, t]) =>
+            u >= x + a &&
+            u <= x + a + l &&
+            v >= base + h &&
+            v <= base + h + r &&
+            w >= z + c &&
+            w <= z + c + t,
+        )
+      )
+        return { x, y: base, z, i, previous };
+      if (!b) previous = n;
     }
   }
-  function edit(place: boolean) {
+  function edit(place: boolean, px?: number, py?: number) {
     if (!connected || !ready || input.paused || ws.readyState !== 1) return;
-    const hit = target();
+    const hit = target(px, py);
     if (!hit) return;
-    const i = place ? hit.previous : hit.i;
-    if (i < 9216) return;
-    if (place) {
-      cells![i] = input.block;
-      const inside = collides();
-      cells![i] = 0;
-      if (inside) return;
-    }
-    ws.send(encode([i, place ? input.block : 0]));
+    const old = cells![hit.i];
+    const toggle = place && door(old) && !crouched();
+    const merge =
+      place &&
+      old === 27 &&
+      input.block === 27 &&
+      hit.previous === hit.i + 9216;
+    const i = place && !toggle && !merge ? hit.previous : hit.i;
+    if (i < 9216 || door(cells![i - 9216])) return;
+    let b = toggle
+      ? old + (old >= 33 ? -4 : 4)
+      : merge
+        ? 7
+        : place
+          ? input.block
+          : 0;
+    if (!toggle && (b === 23 || b === 29))
+      b += (Math.round(yaw / (Math.PI / 2)) + 8) % 4;
+    if (door(b) && (i >= 47 * 9216 || cells![i + 9216])) return;
+    const before = cells![i];
+    cells![i] = b;
+    const inside = collides();
+    cells![i] = before;
+    if (inside && place) return;
+    apply([i, b]);
+    ws.send(encode([i, b]));
+    if (input.sound) effect(place ? b : before, place);
+    if (!place) view.burst(i, before);
   }
   let prev = 0,
     lastSend = 0,
@@ -231,18 +313,21 @@ export function game(
       while (collides() && pos.y < 49) pos.y = Math.floor(pos.y) + 1;
       const x = input.x + Number(keys.has("KeyD")) - Number(keys.has("KeyA")),
         z = input.y + Number(keys.has("KeyS")) - Number(keys.has("KeyW"));
-      const speed = (dt * (input.fly ? 8 : 5)) / Math.max(1, Math.hypot(x, z));
+      const fast = input.sprint || keys.has("ControlLeft");
+      const speed =
+        (dt * (input.fly ? (fast ? 14 : 7) : crouched() ? 1.8 : fast ? 8 : 5)) /
+        Math.max(1, Math.hypot(x, z));
       move("x", (Math.cos(yaw) * x + Math.sin(yaw) * z) * speed);
       move("z", (Math.cos(yaw) * z - Math.sin(yaw) * x) * speed);
       vertical = input.fly
-        ? 6 *
+        ? (fast ? 10 : 5) *
           (Number(input.up || keys.has("Space")) -
             Number(input.down || keys.has("ShiftLeft")))
         : Math.max(-16, vertical - 21 * dt);
       move("y", vertical * dt);
     }
     view.camera.position.copy(pos);
-    view.camera.position.y += 1.56;
+    view.camera.position.y += crouched() ? 1.26 : 1.56;
     view.camera.rotation.set(pitch, yaw, 0, "YXZ");
     const hit = target();
     view.outline.visible = !!hit;

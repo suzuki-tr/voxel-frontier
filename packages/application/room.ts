@@ -69,7 +69,7 @@ export function receive(
     broadcast(peers, { type: "player", player }, player.id);
   } else if (a.length === 2 && a.every(Number.isInteger)) {
     const [i, b] = a;
-    if (i < 9216 || i >= 9216 * 48 || b < 0 || b > 22) return;
+    if (i < 9216 || i >= 9216 * 48 || b < 0 || b > 116) return;
     const edit: Edit = [i, b];
     store.save(edit);
     broadcast(peers, { type: "edit", edit });
