@@ -364,7 +364,12 @@ export function game(
       pos.y += 0.1;
     }
   }
+  // One launch per press. Keep its momentum until the feet clear the water.
+  let launch = false,
+    spent = false,
+    requested = false;
   function jump() {
+    if (swimming && wet(0.12) && !wet(1.32)) requested = true;
     if (ground && !input.fly && !swimming) {
       vertical = 8;
       ground = false;
@@ -496,7 +501,8 @@ export function game(
       swimming = diving;
       water(diving);
       input.down = false;
-      vertical = 0;
+      if (diving || !launch) vertical = 0;
+      launch = false;
     }
     if (!input.paused) {
       while (collides() && pos.y < 49) pos.y = Math.floor(pos.y) + 1;
@@ -521,23 +527,31 @@ export function game(
         Math.max(1, Math.hypot(x, z));
       move("x", (Math.cos(yaw) * x + Math.sin(yaw) * z) * speed);
       move("z", (Math.cos(yaw) * z - Math.sin(yaw) * x) * speed);
-      vertical = input.fly
-        ? (fast ? 10 : 5) *
-          (Number(input.up || keys.has("Space")) -
-            Number(input.down || keys.has("ShiftLeft")))
-        : swimming
-          ? input.down || keys.has("ShiftLeft")
-            ? -3.8
-            : input.up || keys.has("Space")
-              ? 4.6
-              : climbing
-                ? 0
-                : wet(1.28)
-                  ? 1.7
-                  : wet(1.13)
-                    ? 0
-                    : -1.5
-          : Math.max(-16, vertical - 21 * dt);
+      const up = input.up || keys.has("Space");
+      const down = input.down || keys.has("ShiftLeft");
+      if (!up) spent = false;
+      if (input.fly || climbing) {
+        vertical =
+          (input.fly ? (fast ? 10 : 5) : 4.6) * (Number(up) - Number(down));
+      } else if (swimming) {
+        if (down) {
+          launch = false;
+          vertical = -3.8;
+        } else if (launch && vertical > 0) {
+          vertical -= 21 * dt;
+        } else if ((requested || (up && !spent)) && !wet(1.32)) {
+          launch = spent = true;
+          // Aim 1.45 blocks above the surface, compensating for the first gravity step.
+          const depth = Math.floor(pos.y + (wet(1) ? 1 : 0.12)) + 1 - pos.y;
+          vertical = Math.sqrt(42 * (depth + 1.45)) - 10.5 * dt;
+          ground = false;
+        } else {
+          launch = false;
+          vertical =
+            up && !spent ? 4.6 : wet(1.28) ? 1.7 : wet(1.13) ? 0 : -1.5;
+        }
+      } else vertical = Math.max(-16, vertical - 21 * dt);
+      requested = false;
       move("y", vertical * dt);
     }
     view.camera.position.copy(pos);

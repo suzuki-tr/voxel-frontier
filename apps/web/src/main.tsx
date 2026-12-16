@@ -2,6 +2,7 @@ import { Mini } from "./mini";
 import { Undo2, Redo2, Star } from "lucide-react";
 import { Community } from "./community";
 import {
+  skins,
   managed,
   type Social,
   type Command,
@@ -165,7 +166,11 @@ function App() {
     localStorage.favorites = JSON.stringify(favorites);
   }, [favorites]);
   useEffect(() => {
-    if (modal !== "ブロック") mark(false);
+    if (modal !== "ブロック") {
+      mark(false);
+      setCategory("すべて");
+      setQuery("");
+    }
     if (modal !== "収納箱") engine.current?.closeChest();
   }, [modal]);
   const items = catalog.filter(
@@ -181,6 +186,8 @@ function App() {
     localStorage.direct = direct;
     localStorage.sound = sound;
   }, [blocks, auto, direct, sound]);
+  const [pad, setPad] = useState(localStorage.controller === "pad");
+  const [direction, face] = useState("");
   const stick = useRef<HTMLSpanElement>(null),
     last = useRef(0);
   const active = useRef<number | null>(null);
@@ -233,12 +240,10 @@ function App() {
       sensitivity,
     });
     g.resize();
-    if (modal === "ブロック") {
-      setCategory("すべて");
-      setQuery("");
-    }
     if (modal) {
       g.keys.clear();
+      Object.assign(g.input, { x: 0, y: 0, up: false, down: false });
+      face("");
       document.exitPointerLock?.();
     }
     function key(e: KeyboardEvent) {
@@ -289,6 +294,15 @@ function App() {
     const r = e.currentTarget.getBoundingClientRect(),
       dx = e.clientX - r.left - r.width / 2,
       dy = e.clientY - r.top - r.height / 2;
+    if (pad) {
+      const axis = (v: number) =>
+        Math.abs(v) < r.width / 7 ? 0 : Math.sign(v);
+      const x = axis(dx),
+        y = axis(dy);
+      face((x < 0 ? "←" : x > 0 ? "→" : "") + (y < 0 ? "↑" : y > 0 ? "↓" : ""));
+      Object.assign(engine.current!.input, { x, y });
+      return;
+    }
     const m = Math.max(32, Math.hypot(dx, dy));
     stick.current!.style.transform =
       "translate(" + (dx * 31) / m + "px," + (dy * 31) / m + "px)";
@@ -454,7 +468,7 @@ function App() {
       {message && <aside>{message}</aside>}
       {touch && (
         <button
-          className="stick"
+          className={pad ? "stick dpad" : "stick"}
           aria-label="移動"
           onPointerDown={(e) => {
             capture(e);
@@ -463,10 +477,19 @@ function App() {
           onPointerMove={move}
           onLostPointerCapture={() => {
             Object.assign(engine.current!.input, { x: 0, y: 0 });
-            stick.current!.style.transform = "";
+            face("");
+            if (stick.current) stick.current.style.transform = "";
           }}
         >
-          <span ref={stick} />
+          {pad ? (
+            ["↑", "←", "→", "↓"].map((d) => (
+              <span key={d} className={direction.includes(d) ? "lit" : ""}>
+                {d}
+              </span>
+            ))
+          ) : (
+            <span ref={stick} />
+          )}
         </button>
       )}
       <div className="modes">
@@ -507,7 +530,7 @@ function App() {
             g.jump();
             g.input.up = true;
             if (!swimming && performance.now() - last.current < 300) toggle();
-            last.current = performance.now();
+            last.current = swimming ? 0 : performance.now();
           }}
           onLostPointerCapture={() => (engine.current!.input.up = false)}
         >
@@ -546,9 +569,13 @@ function App() {
       )}
       {modal && (
         <div className="overlay" onClick={() => open("")}>
-          <section role="dialog" onClick={(e) => e.stopPropagation()}>
+          <section
+            className={modal === "ブロック" ? "toolbox" : ""}
+            role="dialog"
+            onClick={(e) => e.stopPropagation()}
+          >
             <h2>
-              {modal}
+              {modal === "ブロック" ? "道具箱" : modal}
               <button aria-label="閉じる" onClick={() => open("")}>
                 <X />
               </button>
@@ -643,11 +670,9 @@ function App() {
                     <Star size={15} />
                     {marking ? "登録を終了" : "お気に入りを編集"}
                   </button>
-                  <small>
-                    スロット {slot + 1} ・ {labels[blocks[slot]]} を入れ替え
-                  </small>
                 </div>
-                <div className="grid">
+                <div className="grid" key={category + queryText}>
+                  {!items.length && <p>該当するブロックがありません</p>}
                   {items.map(({ id, name }) => (
                     <button
                       key={id}
@@ -670,11 +695,72 @@ function App() {
                     </button>
                   ))}
                 </div>
-                {!items.length && <p>該当するブロックがありません</p>}
+                <div className="gear">
+                  <strong>装備</strong>
+                  <svg
+                    viewBox="0 0 60 98"
+                    aria-label="現在のスキン"
+                    fill={skins[profile.skin]}
+                  >
+                    <path fill="#243953" d="M16 62h13v30H16zm15 0h13v30H31z" />
+                    <path d="M16 31h28v34H16zM5 34h10v23H5zm40 0h10v23H45zM13 3h34v13H13z" />
+                    <path
+                      fill="#fc9"
+                      d="M15 15h30v18H15zM5 57h10v9H5zm40 0h10v9H45z"
+                    />
+                    <path fill="#202037" d="M21 19h4v6h-4zm14 0h4v6h-4z" />
+                    <path
+                      fill={
+                        [
+                          "#ffdf6a",
+                          "#ffe6c8",
+                          "#ff9bae",
+                          "#99ffcc",
+                          "#ffe290",
+                          "#594771",
+                        ][profile.skin]
+                      }
+                      d="M12 11h36v5H12zm4 22h28v5H16zm0 55h13v7H16zm15 0h13v7H31z"
+                    />
+                  </svg>
+                  <div>
+                    <Block id={blocks[slot]} />
+                    <span>
+                      手元 {slot + 1}
+                      <br />
+                      {labels[blocks[slot]]}
+                    </span>
+                  </div>
+                </div>
+                <div className="belt">
+                  {blocks.map((id, i) => (
+                    <button
+                      key={i}
+                      aria-label={"スロット" + (i + 1) + " " + labels[id]}
+                      aria-pressed={i === slot}
+                      onClick={() => select(i)}
+                    >
+                      <Block id={id} />
+                    </button>
+                  ))}
+                </div>
               </>
             )}
             {modal === "設定" && (
               <>
+                <label>
+                  移動コントローラ
+                  <select
+                    value={pad ? "pad" : "stick"}
+                    onChange={(e) => {
+                      localStorage.controller = e.target.value;
+                      setPad(e.target.value === "pad");
+                    }}
+                  >
+                    <option value="stick">スティック</option>
+                    <option value="pad">十字キー</option>
+                  </select>
+                </label>
                 <label>
                   描画距離
                   <select
@@ -687,7 +773,10 @@ function App() {
                     <option value="5">遠い（80）</option>
                   </select>
                 </label>
-                <p>省電力中は近距離固定。水中は ↑ で浮上、↓ で潜ります。</p>
+                <p>
+                  省電力中は近距離固定。水中は ↑ で浮上、↓
+                  で潜ります。水面では岸に向かって ↑ でジャンプ。
+                </p>
                 <label>
                   空の時間帯
                   <select
