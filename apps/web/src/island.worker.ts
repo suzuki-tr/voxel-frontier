@@ -1,4 +1,5 @@
-import { flow } from "./flow";
+import { flow, outlets } from "./flow";
+const openings = new Set<number>();
 const sources = new Set<number>();
 const streams = new Map<number, number>();
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -67,6 +68,8 @@ self.onmessage = async ({ data }) => {
   const chunks = new Set<number>(data.chunks);
   if (data.edits.length) for (const i of streams.keys()) cells[i] = 0;
   for (const [i, b] of data.edits) {
+    if (b === 0) openings.add(i);
+    else openings.delete(i);
     if (b === 130 || b === 131) sources.add(i);
     else sources.delete(i);
     cells[i] = b;
@@ -86,7 +89,7 @@ self.onmessage = async ({ data }) => {
     const waves: number[][] = [];
     const next = flow(
       cells,
-      sources,
+      outlets(cells, width, openings, sources),
       width,
       data.seed === undefined ? waves : undefined,
       streams,

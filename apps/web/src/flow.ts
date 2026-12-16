@@ -1,3 +1,27 @@
+// Activate only water facing an excavated opening, so untouched lakes stay intact.
+// Replaying the saved edits recreates the same outlets without scanning the ocean.
+export function outlets(
+  cells: Uint8Array,
+  width: number,
+  openings: Set<number>,
+  sources: Set<number>,
+) {
+  const active = new Set(sources);
+  const layer = width * width;
+  function add(i: number) {
+    if (cells[i] === 8) active.add(i);
+  }
+  for (const i of openings) {
+    const x = i % width,
+      z = Math.floor(i / width) % width;
+    add(i + layer);
+    if (x > 0) add(i - 1);
+    if (x < width - 1) add(i + 1);
+    if (z > 0) add(i - width);
+    if (z < width - 1) add(i + width);
+  }
+  return active;
+}
 // Only sources are persisted. Rebuild their bounded downhill paths after edits.
 export function flow(
   cells: Uint8Array,
@@ -11,11 +35,11 @@ export function flow(
   const arrival = new Map<number, number>();
   const remaining = new Map<number, number>();
   const queue = [...sources].sort((a, b) => a - b);
-  for (const i of queue) remaining.set(i, cells[i] === 130 ? 5 : 3);
+  for (const i of queue) remaining.set(i, cells[i] === 131 ? 3 : 5);
   for (let n = 0; n < queue.length; n++) {
     const i = queue[n],
       depth = remaining.get(i)!;
-    const kind = result.get(i) ?? (cells[i] === 130 ? 220 : 221);
+    const kind = result.get(i) ?? (cells[i] === 131 ? 221 : 220);
     const fill = (k: number, left: number) => {
       if (
         cells[k] ||

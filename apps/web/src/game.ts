@@ -417,6 +417,11 @@ export function game(
       const n = index(x, y, z),
         i = door(cells![n - layer]) ? n - layer : n,
         b = cells![i];
+      // Reach the bed through lake water. Holding water selects the water itself.
+      if (b === 8 && !waterBlock(input.block)) {
+        previous = n;
+        continue;
+      }
       const base = Math.floor(i / layer);
       if (
         b &&
