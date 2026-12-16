@@ -1,6 +1,40 @@
 import { flow } from "./flow";
 const sources = new Set<number>();
-let streams = new Map<number, number>();
+const streams = new Map<number, number>();
+let timer: ReturnType<typeof setTimeout> | undefined;
+function dirty(chunks: Set<number>, i: number) {
+  const x = i % width,
+    z = Math.floor(i / width) % width;
+  for (const dx of [-1, 0, 1]) {
+    if (x + dx >= 0 && x + dx < width)
+      chunks.add(Math.floor((x + dx) / 16) + (Math.floor(z / 16) * width) / 16);
+    if (z + dx >= 0 && z + dx < width)
+      chunks.add(Math.floor(x / 16) + (Math.floor((z + dx) / 16) * width) / 16);
+  }
+}
+// Only one pending propagation per worker. Every edit replaces the plan.
+let pending: number[][] = [];
+function propagate() {
+  if (!pending.length || timer !== undefined) return;
+  timer = setTimeout(() => {
+    const cells = new Uint8Array(engine.memory.buffer, ptr, width * width * 48);
+    const chunks = new Set<number>(),
+      patch: number[][] = [];
+    timer = undefined;
+    for (const i of pending.shift() ?? []) {
+      if (cells[i]) continue;
+      cells[i] = 220;
+      streams.set(i, 220);
+      patch.push([i, 220]);
+      dirty(chunks, i);
+    }
+    if (patch.length) {
+      self.postMessage({ patch });
+      draw(chunks);
+    }
+    propagate();
+  }, 115);
+}
 import { illuminate, radius } from "./light";
 const lamps = new Set<number>();
 import wasm from "./terrain.generated";
@@ -47,27 +81,47 @@ self.onmessage = async ({ data }) => {
             chunks.add(Math.floor(u / 16) + (width / 16) * Math.floor(v / 16));
     }
   }
-  if (data.edits.length && (streams.size || sources.size)) {
-    const next = flow(cells, sources, width);
+  if (data.edits.length) {
+    // Preserve the next tick even during a burst of unrelated edits.
+    const waves: number[][] = [];
+    const next = flow(
+      cells,
+      sources,
+      width,
+      data.seed === undefined ? waves : undefined,
+      streams,
+    );
     const patch: number[][] = [];
-    for (const [i, b] of next) cells[i] = b;
-    for (const i of new Set([...streams.keys(), ...next.keys()])) {
-      if (streams.get(i) === next.get(i)) continue;
-      patch.push([i, cells[i]]);
-      for (const j of [i, i - 1, i + 1, i - width, i + width])
-        if (j >= 0 && j < cells.length)
-          chunks.add(
-            Math.floor((j % width) / 16) +
-              (Math.floor((Math.floor(j / width) % width) / 16) * width) / 16,
-          );
+    for (const [i, b] of streams) {
+      if (next.get(i) === b) {
+        cells[i] = b;
+        continue;
+      }
+      streams.delete(i);
+      if (!cells[i]) patch.push([i, 0]);
+      dirty(chunks, i);
     }
-    streams = next;
-    if (data.seed === undefined) self.postMessage({ patch });
+    for (const [i, b] of next) {
+      if (streams.has(i) || (data.seed === undefined && b === 220)) continue;
+      cells[i] = b;
+      streams.set(i, b);
+      if (data.seed === undefined) {
+        patch.push([i, b]);
+        dirty(chunks, i);
+      }
+    }
+    if (patch.length) self.postMessage({ patch });
+    pending = waves;
+    propagate();
   }
   if (data.edits.length)
     field = lamps.size ? illuminate(cells, lamps, width) : null;
-  const lighting = field;
   if (data.seed !== undefined) self.postMessage({ cells });
+  draw(chunks);
+};
+function draw(chunks: Set<number>) {
+  const layer = width * width,
+    lighting = field;
   for (const chunk of chunks) {
     const p = engine.mesh(ptr, chunk, width);
     const view = new Uint32Array(engine.memory.buffer, p);
@@ -94,4 +148,4 @@ self.onmessage = async ({ data }) => {
       { transfer: [faces.buffer, light.buffer] },
     );
   }
-};
+}

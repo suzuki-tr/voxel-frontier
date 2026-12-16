@@ -241,7 +241,8 @@ export function renderer(canvas: HTMLCanvasElement, width: number) {
             y + oy + (0.5 + corners.getY(k)) * h,
             z + oz + (0.5 + corners.getZ(k)) * l,
           );
-          colors.push(shade, shade, shade);
+          if (b === 220) colors.push(shade * 0.68, shade * 0.88, shade * 1.12);
+          else colors.push(shade, shade, shade);
           if ((b >= 117 && b <= 119) || b === 131 || b === 221)
             glow.push(1, 1, 1);
           else

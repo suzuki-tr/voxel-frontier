@@ -1,7 +1,14 @@
 // Only sources are persisted. Rebuild their bounded downhill paths after edits.
-export function flow(cells: Uint8Array, sources: Set<number>, width: number) {
+export function flow(
+  cells: Uint8Array,
+  sources: Set<number>,
+  width: number,
+  waves?: number[][],
+  visible?: Map<number, number>,
+) {
   const layer = width * width;
   const result = new Map<number, number>();
+  const arrival = new Map<number, number>();
   const remaining = new Map<number, number>();
   const queue = [...sources].sort((a, b) => a - b);
   for (const i of queue) remaining.set(i, cells[i] === 130 ? 5 : 3);
@@ -22,12 +29,22 @@ export function flow(cells: Uint8Array, sources: Set<number>, width: number) {
         (kind !== result.get(k) || remaining.get(k)! >= left)
       )
         return;
+      if (waves && kind === 220 && !result.has(k) && visible?.get(k) !== kind) {
+        const step = (arrival.get(i) ?? 0) + 1;
+        arrival.set(k, step);
+        (waves[step - 1] ??= []).push(k);
+      }
       result.set(k, kind);
       remaining.set(k, left);
       queue.push(k);
     };
-    if (i >= 2 * layer && !cells[i - layer]) {
-      fill(i - layer, depth);
+    const below = cells[i - layer];
+    const support = cells[i - 2 * layer];
+    const doorTop =
+      support === 125 || support === 126 || (support >= 29 && support <= 36);
+    if (i >= 2 * layer && !below && !doorTop) {
+      // A waterfall starts a new horizontal run at its foot.
+      fill(i - layer, kind === 220 ? 5 : depth);
       continue;
     }
     if (!depth) continue;

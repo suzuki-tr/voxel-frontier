@@ -617,13 +617,21 @@ button:disabled {
     left: 50%;
   }
 }
+.dpad + .modes {
+  bottom: calc(var(--bottom) + 256px);
+}
+@media (max-width: 700px) {
+  .dpad + .modes {
+    bottom: calc(var(--bottom) + 224px);
+  }
+}
 .stick.dpad {
   display: grid;
   grid-template: repeat(3, 1fr) / repeat(3, 1fr);
   gap: 2px;
   padding: 0;
-  width: 123px;
-  height: 123px;
+  width: 140px;
+  height: 140px;
   touch-action: none;
   border: 0;
   background: none;
@@ -662,11 +670,11 @@ button:disabled {
 }
 @media (max-height: 530px) {
   .stick.dpad {
-    width: min(114px, 18vw);
-    height: min(114px, 18vw);
+    width: min(130px, 19.5vw);
+    height: min(130px, 19.5vw);
   }
   .dpad + .modes {
-    bottom: calc(var(--bottom) + 130px);
+    bottom: calc(var(--bottom) + 145px);
   }
 }
 section.toolbox {

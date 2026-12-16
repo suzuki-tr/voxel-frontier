@@ -24,3 +24,24 @@ test("chest addresses are bounded and transient blocks cannot be saved", () => {
   assert(!validEdit(last + 1, 219, 96));
   assert(!validEdit(last, 220, 96));
 });
+test("water descends ledges in order, then runs another five cells", () => {
+  const w = 21,
+    l = w * w,
+    cells = new Uint8Array(l * 48),
+    s = 3 * l + 10 * w + 6;
+  cells[s] = 130;
+  cells[s - l] = 3;
+  const waves: number[][] = [];
+  const flowMap = flow(cells, new Set([s]), w, waves);
+  assert(!flowMap.has(s));
+  assert(waves[0].includes(s + 1));
+  assert(waves[1].includes(s + 1 - l));
+  assert(waves[2].includes(s + 1 - 2 * l));
+  assert(waves[7].includes(s + 6 - 2 * l));
+  assert(!flowMap.has(s + 7 - 2 * l));
+  assert(!flowMap.has(s + 2));
+  assert(!flowMap.has(s + l));
+  assert.equal(waves.flat().length, flowMap.size);
+  cells[s + 1] = 3;
+  assert(!flow(cells, new Set([s]), w).has(s + 1));
+});

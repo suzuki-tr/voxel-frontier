@@ -122,7 +122,7 @@ export function game(
         expected = redo ? old : b,
         next = redo ? b : old;
       if (
-        cells[i] !== expected ||
+        (transient(cells[i]) ? 0 : cells[i]) !== expected ||
         door(cells[i - layer]) ||
         (door(next) && cells[i + layer])
       )
@@ -354,7 +354,18 @@ export function game(
         pos.y += 0.5;
         if (!collides()) return;
         pos.y -= 0.5;
-        if (input.auto && !crouched()) jump();
+        if (input.auto && !crouched() && pos.y + 1.53 <= 49) {
+          // Test the landing footprint and the full jump arc on both sides.
+          const base = pos.y;
+          pos.y = base + 1;
+          let clear = !collides();
+          pos.y = base + 1.53;
+          clear = clear && !collides();
+          pos[axis] = before;
+          clear = clear && !collides();
+          pos.y = base;
+          if (clear) jump();
+        }
       }
       pos[axis] = before;
     } else if (axis === "y") ground = false;
@@ -453,6 +464,8 @@ export function game(
         : place
           ? input.block
           : 0;
+    // Keep existing oceans and saved pools static. New water placements emit flow.
+    if (b === 8) b = 130;
     if (!toggle && (b === 23 || b === 29))
       b += (Math.round(yaw / (Math.PI / 2)) + 8) % 4;
     if (door(b) && (i >= 47 * layer || cells![i + layer])) return;
