@@ -7,7 +7,7 @@ import {
 } from "../../../packages/protocol/social";
 import { widthFor, visibleChunks } from "../../../packages/protocol/layout.ts";
 import { door, flower, parts } from "./blocks";
-import { effect } from "./sound";
+import { effect, scenery } from "./sound";
 import { Vector3 } from "three";
 import { renderer } from "./render";
 import {
@@ -601,6 +601,7 @@ export function game(
     input.underwater = wet(crouched() ? 1.26 : 1.56);
     const fresh = stream();
     if (fresh.length) worker.postMessage({ chunks: fresh, edits: [] });
+    scenery(now, input.mode, cells!, width, pos.x, pos.y, pos.z);
     view.frame(now, input);
   }
   requestAnimationFrame(frame);

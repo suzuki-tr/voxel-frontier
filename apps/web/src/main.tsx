@@ -9,7 +9,8 @@ import {
 } from "../../../packages/protocol/social";
 import { MessagesSquare, Camera } from "lucide-react";
 import { catalog, glass } from "./blocks";
-import { unlock } from "./sound";
+import { useSyncExternalStore } from "react";
+import { unlock, musicVolume, subscribe, title as musicTitle } from "./sound";
 import { createRoot } from "react-dom/client";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import {
@@ -150,6 +151,27 @@ function App() {
   useEffect(() => {
     localStorage.distance = distance;
   }, [distance]);
+  const [bgm, setBgm] = useState(
+    localStorage.bgm == null ? sound : localStorage.bgm !== "false",
+  );
+  const [volume, setVolume] = useState(Number(localStorage.musicVolume ?? 35));
+  const track = useSyncExternalStore(subscribe, musicTitle);
+  useEffect(() => {
+    localStorage.bgm = String(bgm);
+    localStorage.musicVolume = String(volume);
+    musicVolume(bgm ? volume : 0);
+  }, [bgm, volume]);
+  useEffect(() => {
+    const start = () => {
+      if (sound || bgm) unlock();
+    };
+    window.addEventListener("keydown", start);
+    window.addEventListener("pointerup", start);
+    return () => {
+      window.removeEventListener("keydown", start);
+      window.removeEventListener("pointerup", start);
+    };
+  }, [sound, bgm]);
   const [mode, setMode] = useState(localStorage.skyMode || "auto"),
     [showHand, setHand] = useState(localStorage.held !== "false");
   useEffect(() => {
@@ -363,7 +385,7 @@ function App() {
     <div
       className={left ? "left" : ""}
       onPointerDownCapture={() => {
-        if (sound) unlock();
+        if (sound || bgm) unlock();
       }}
       onContextMenu={(e) => e.preventDefault()}
     >
@@ -815,11 +837,43 @@ function App() {
                   />
                 </label>
                 <label>
+                  BGM
+                  <input
+                    type="checkbox"
+                    checked={bgm}
+                    onChange={() => {
+                      if (!bgm) unlock();
+                      setBgm(!bgm);
+                    }}
+                  />
+                </label>
+                {bgm && (
+                  <>
+                    <label>
+                      BGM 音量{" "}
+                      <input
+                        type="range"
+                        aria-label="BGM 音量"
+                        min="0"
+                        max="100"
+                        step="5"
+                        value={volume}
+                        onChange={(e) => setVolume(+e.target.value)}
+                      />
+                      <output>{volume}%</output>
+                    </label>
+                    <p aria-live="polite">♫ {track}</p>
+                  </>
+                )}
+                <label>
                   効果音
                   <input
                     type="checkbox"
                     checked={sound}
-                    onChange={() => setSound(!sound)}
+                    onChange={() => {
+                      if (!sound) unlock();
+                      setSound(!sound);
+                    }}
                   />
                 </label>
                 <label>
