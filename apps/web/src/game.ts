@@ -1,3 +1,5 @@
+import { slotAddress, chestBase } from "../../../packages/protocol/building";
+import { liquid, transient, waterBlock } from "./blocks";
 import {
   managed,
   type Command,
@@ -21,6 +23,8 @@ export function game(
   count: (n: number) => void,
   water: (on: boolean) => void,
   profile: Extract<Command, { action: "profile" }>,
+  showChest: (slots: number[] | null) => void,
+  historyChanged: (counts: [number, number]) => void,
   report: (s: Social, id: string) => void,
 ) {
   let self = "",
@@ -70,6 +74,68 @@ export function game(
     sprint: false,
     crouch: false,
   };
+  const chests = new Map<number, number>();
+  let opened = -1;
+  function contents() {
+    showChest(
+      Array.from(
+        { length: 9 },
+        (_, n) => chests.get(slotAddress(opened, n)) || 0,
+      ),
+    );
+  }
+  function storeSlot(n: number, b: number) {
+    if (
+      !canBuild ||
+      !connected ||
+      !ready ||
+      cells?.[opened] !== 124 ||
+      ws.readyState !== 1
+    )
+      return;
+    const i = slotAddress(opened, n);
+    chests.set(i, b);
+    contents();
+    ws.send(encode([i, b]));
+  }
+  type Change = [number, number, number];
+  const past: Change[] = [],
+    future: Change[] = [];
+  function counts() {
+    historyChanged([past.length, future.length]);
+  }
+  function undo(redo = false) {
+    if (
+      !canBuild ||
+      !connected ||
+      !ready ||
+      !cells ||
+      input.paused ||
+      ws.readyState !== 1
+    )
+      return;
+    const from = redo ? future : past,
+      to = redo ? past : future;
+    while (from.length) {
+      const entry = from.pop()!;
+      const [i, old, b] = entry,
+        expected = redo ? old : b,
+        next = redo ? b : old;
+      if (
+        cells[i] !== expected ||
+        door(cells[i - layer]) ||
+        (door(next) && cells[i + layer])
+      )
+        continue;
+      to.push(entry);
+      apply([i, next]);
+      ws.send(encode([i, next, expected]));
+      view.swing(!!next);
+      if (input.sound) effect(next || expected, !!next);
+      break;
+    }
+    counts();
+  }
   let scale = 1;
   const resize = () => view.resize(input.low ? 0.65 : scale);
   resize();
@@ -89,11 +155,20 @@ export function game(
     return fresh;
   }
   const wet = (dy: number) =>
-    cells?.[
-      index(Math.floor(pos.x), Math.floor(pos.y + dy), Math.floor(pos.z))
-    ] === 8;
+    waterBlock(
+      cells?.[
+        index(Math.floor(pos.x), Math.floor(pos.y + dy), Math.floor(pos.z))
+      ] ?? 0,
+    );
   function init(edits: Edit[]) {
     ready = false;
+    past.length = future.length = 0;
+    counts();
+    opened = -1;
+    showChest(null);
+    chests.clear();
+    for (const [i, b] of edits) if (i >= chestBase) chests.set(i, b);
+    edits = edits.filter((e) => e[0] < chestBase);
     cells = undefined;
     pending.length = 0;
     worker?.terminate();
@@ -104,6 +179,12 @@ export function game(
     let left = initial.length;
     worker.onerror = () => status("地形生成エラー");
     worker.onmessage = ({ data }) => {
+      if (data.patch) {
+        if (cells)
+          for (const [i, b] of data.patch)
+            if (!cells[i] || transient(cells[i])) cells[i] = b;
+        return;
+      }
       if (data.cells) {
         cells = data.cells;
         for (const [i, b] of pending) cells![i] = b;
@@ -131,6 +212,10 @@ export function game(
     const [i, b] = edit,
       x = i % width,
       z = Math.floor(i / width) % width;
+    if (i === opened && b !== 124) {
+      opened = -1;
+      showChest(null);
+    }
     if (cells) cells[i] = b;
     else pending.push(edit);
     const chunks = new Set([chunk(x, z)]);
@@ -196,6 +281,14 @@ export function game(
           view.remove(event.id);
           break;
         case "edit":
+          if (event.edit[0] >= chestBase) {
+            const [i, b] = event.edit;
+            chests.set(i, b);
+            if (opened >= 0 && Math.floor((i - chestBase) / 9) === opened)
+              contents();
+            break;
+          }
+
           if (!cells || cells[event.edit[0]] !== event.edit[1])
             apply(event.edit);
           break;
@@ -225,7 +318,7 @@ export function game(
         for (let x = Math.floor(a); x <= Math.floor(a + 0.54); x++) {
           const i = index(x, y, z),
             b = cells![i];
-          if (!b || b === 8 || flower(b)) continue;
+          if (!b || liquid(b) || b === 129 || flower(b)) continue;
           for (const [ox, oy, oz, w, h, l] of parts(b, cells!, i, width))
             if (
               a < x + ox + w &&
@@ -311,6 +404,7 @@ export function game(
       const base = Math.floor(i / layer);
       if (
         b &&
+        !transient(b) &&
         parts(b, cells!, i, width).some(
           ([a, h, c, l, r, t]) =>
             u >= x + a &&
@@ -322,22 +416,22 @@ export function game(
         )
       )
         return { x, y: base, z, i, previous };
-      if (!b) previous = n;
+      if (!b || transient(b)) previous = n;
     }
   }
   function edit(place: boolean, px?: number, py?: number) {
-    if (
-      !canBuild ||
-      !connected ||
-      !ready ||
-      input.paused ||
-      ws.readyState !== 1
-    )
-      return;
+    if (!connected || !ready || input.paused || ws.readyState !== 1) return;
     const hit = target(px, py);
     if (!hit) return;
     const old = cells![hit.i];
-    const toggle = place && door(old) && !crouched();
+    if (place && old === 124 && !crouched()) {
+      opened = hit.i;
+      contents();
+      return;
+    }
+    if (!canBuild) return;
+    const toggle =
+      place && (door(old) || old === 127 || old === 128) && !crouched();
     const merge =
       place &&
       old === 27 &&
@@ -346,7 +440,9 @@ export function game(
     const i = place && !toggle && !merge ? hit.previous : hit.i;
     if (i < layer || door(cells![i - layer])) return;
     let b = toggle
-      ? old + (old >= 33 ? -4 : 4)
+      ? old >= 125
+        ? old + (old % 2 ? 1 : -1)
+        : old + (old >= 33 ? -4 : 4)
       : merge
         ? 7
         : place
@@ -362,6 +458,10 @@ export function game(
     if (inside && place) return;
     view.guests.get(self)?.swing();
     view.swing(place);
+    past.push([i, transient(before) ? 0 : before, b]);
+    if (past.length > 100) past.shift();
+    future.length = 0;
+    counts();
     apply([i, b]);
     ws.send(encode([i, b]));
     if (input.sound) effect(place ? b : before, place);
@@ -383,7 +483,15 @@ export function game(
         slow = 0;
       }
     }
-    const diving = !input.fly && wet(0.12);
+    const climbing =
+      !input.fly &&
+      [0.1, 0.85, 1.5].some(
+        (d) =>
+          cells![
+            index(Math.floor(pos.x), Math.floor(pos.y + d), Math.floor(pos.z))
+          ] === 129,
+      );
+    const diving = !input.fly && (wet(0.12) || climbing);
     if (diving !== swimming) {
       swimming = diving;
       water(diving);
@@ -422,11 +530,13 @@ export function game(
             ? -3.8
             : input.up || keys.has("Space")
               ? 4.6
-              : wet(1.28)
-                ? 1.7
-                : wet(1.13)
-                  ? 0
-                  : -1.5
+              : climbing
+                ? 0
+                : wet(1.28)
+                  ? 1.7
+                  : wet(1.13)
+                    ? 0
+                    : -1.5
           : Math.max(-16, vertical - 21 * dt);
       move("y", vertical * dt);
     }
@@ -454,7 +564,7 @@ export function game(
           z < 0 ||
           z >= width ||
           y < 0 ||
-          (b && b !== 8 && !flower(b))
+          (b && !liquid(b) && b !== 129 && !flower(b))
         )
           break;
         v.addScaledVector(backward, 0.1);
@@ -485,7 +595,24 @@ export function game(
     input.x = input.y = 0;
     input.up = input.down = false;
   });
+  // Avoid a synthetic click on the dialog that opens on pointerup.
+  canvas.addEventListener("touchstart", (e) => e.preventDefault(), {
+    passive: false,
+  });
   canvas.addEventListener("webglcontextlost", (e) => e.preventDefault());
   canvas.addEventListener("webglcontextrestored", () => location.reload());
-  return { input, keys, look, edit, jump, resize, send };
+  return {
+    closeChest: () => {
+      opened = -1;
+    },
+    undo,
+    storeSlot,
+    input,
+    keys,
+    look,
+    edit,
+    jump,
+    resize,
+    send,
+  };
 }

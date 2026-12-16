@@ -40,6 +40,9 @@ export class Island {
       "CREATE TABLE IF NOT EXISTS edits(i INTEGER PRIMARY KEY,b INTEGER)",
     );
   }
+  current = (i: number) =>
+    this.ctx.storage.sql.exec("SELECT b FROM edits WHERE i=?", i).toArray()[0]
+      ?.b as number | undefined;
   all = () =>
     this.ctx.storage.sql
       .exec("SELECT i,b FROM edits")

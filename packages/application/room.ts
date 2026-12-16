@@ -1,3 +1,4 @@
+import { validEdit } from "../protocol/building.ts";
 import {
   commands,
   snapshot,
@@ -20,6 +21,7 @@ export interface Peer {
   update: (p: Player) => void;
 }
 export interface Storage {
+  current?: (i: number) => number | undefined;
   all: () => Edit[];
   save: (edit: Edit) => void;
 }
@@ -100,16 +102,19 @@ export function receive(
     const player = { id: peer.player.id, pos: a as Position };
     peer.update(player);
     broadcast(peers, { type: "player", player }, player.id);
-  } else if (a.length === 2 && a.every(Number.isInteger)) {
+  } else if ((a.length === 2 || a.length === 3) && a.every(Number.isInteger)) {
     const [i, b] = a;
-    if (i < width * width || i >= width * width * 48 || b < 0 || b > 123)
-      return;
+    if (!validEdit(i, b, width)) return;
     const edit: Edit = [i, b];
     if (
       c &&
       managed(c.room) &&
       !c.run(["SELECT 1 WHERE " + canEdit, c.room, peer.player.id]).length
     ) {
+      peer.send(encode({ type: "denied" }));
+      return;
+    }
+    if (a.length === 3 && store.current?.(i) !== a[2]) {
       peer.send(encode({ type: "denied" }));
       return;
     }

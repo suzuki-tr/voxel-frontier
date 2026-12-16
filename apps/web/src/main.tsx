@@ -1,3 +1,5 @@
+import { Mini } from "./mini";
+import { Undo2, Redo2, Star } from "lucide-react";
 import { Community } from "./community";
 import {
   managed,
@@ -57,6 +59,7 @@ function title(id: string) {
   );
 }
 function Block({ id }: { id: number }) {
+  if (id >= 124) return <Mini id={id} />;
   const shape = (
     {
       23: "M2 38V22H14V12H25V3H38V38Z",
@@ -152,9 +155,24 @@ function App() {
     localStorage.skyMode = mode;
     localStorage.held = showHand;
   }, [mode, showHand]);
+  const [favorites, favorite] = useState<number[]>(() =>
+    JSON.parse(localStorage.favorites || "[]"),
+  );
+  const [chest, updateChest] = useState<number[] | null>(null);
+  const [history, counts] = useState<[number, number]>([0, 0]);
+  const [marking, mark] = useState(false);
+  useEffect(() => {
+    localStorage.favorites = JSON.stringify(favorites);
+  }, [favorites]);
+  useEffect(() => {
+    if (modal !== "ブロック") mark(false);
+    if (modal !== "収納箱") engine.current?.closeChest();
+  }, [modal]);
   const items = catalog.filter(
     (c) =>
-      (category === "すべて" || c.group === category) &&
+      (category === "すべて" ||
+        c.group === category ||
+        (category === "★" && favorites.includes(c.id))) &&
       c.name.includes(queryText.trim()),
   );
   useEffect(() => {
@@ -179,6 +197,12 @@ function App() {
         count,
         water,
         profile,
+        (slots) => {
+          updateChest(slots);
+          if (slots) open("収納箱");
+          else open((m) => (m === "収納箱" ? "" : m));
+        },
+        counts,
         (s, id) => {
           if (s.title) localStorage["title:" + room] = s.title;
           setState(s);
@@ -220,6 +244,11 @@ function App() {
     function key(e: KeyboardEvent) {
       if (e.code === "Escape") open("");
       if (modal || e.repeat) return;
+      if ((e.ctrlKey || e.metaKey) && ["KeyZ", "KeyY"].includes(e.code)) {
+        e.preventDefault();
+        g!.undo(e.shiftKey || e.code === "KeyY");
+        return;
+      }
       g!.keys.add(e.code);
       if (e.code === "Space") {
         e.preventDefault();
@@ -401,6 +430,24 @@ function App() {
         >
           <Camera size={19} />
         </button>
+        {!viewer && (
+          <>
+            <button
+              aria-label="元に戻す"
+              disabled={!history[0]}
+              onClick={() => engine.current?.undo()}
+            >
+              <Undo2 size={18} />
+            </button>
+            <button
+              aria-label="やり直す"
+              disabled={!history[1]}
+              onClick={() => engine.current?.undo(true)}
+            >
+              <Redo2 size={18} />
+            </button>
+          </>
+        )}
         {viewer && me && <span>見学中</span>}
       </div>
       <div className="cross">+</div>
@@ -516,6 +563,54 @@ function App() {
                 chat={modal === "チャット"}
               />
             )}
+            {modal === "収納箱" && chest && (
+              <>
+                <p>
+                  仲間と共有する9枠です。空き枠を押すと手元の「
+                  {labels[blocks[slot]]}
+                  」を登録し、建材を押すと手元にコピーします。
+                </p>
+                <div className="chest">
+                  {chest.map((id, i) => (
+                    <div key={i}>
+                      <button
+                        disabled={!id && viewer}
+                        aria-label={
+                          id ? labels[id] + "を取り出す" : "空き枠" + (i + 1)
+                        }
+                        onClick={() => {
+                          if (!id) engine.current?.storeSlot(i, blocks[slot]);
+                          else {
+                            setBlocks(
+                              blocks.map((b, n) => (n === slot ? id : b)),
+                            );
+                            open("");
+                          }
+                        }}
+                      >
+                        {id ? (
+                          <>
+                            <Block id={id} />
+                            {labels[id]}
+                          </>
+                        ) : (
+                          <Plus />
+                        )}
+                      </button>
+                      {!!id && !viewer && (
+                        <button
+                          aria-label={"枠" + (i + 1) + "を空にする"}
+                          onClick={() => engine.current?.storeSlot(i, 0)}
+                        >
+                          <X size={16} />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+                <p>箱を壊しても同じ場所に置き直すと中身が戻ります。</p>
+              </>
+            )}
             {modal === "ブロック" && (
               <>
                 <div className="tools">
@@ -526,18 +621,28 @@ function App() {
                     placeholder="ブロックを検索"
                   />
                   <div className="tabs">
-                    {["すべて", ...new Set(catalog.map((c) => c.group))].map(
-                      (c) => (
-                        <button
-                          key={c}
-                          className={category === c ? "chosen" : ""}
-                          onClick={() => setCategory(c)}
-                        >
-                          {c}
-                        </button>
-                      ),
-                    )}
+                    {[
+                      "すべて",
+                      "★",
+                      ...new Set(catalog.map((c) => c.group)),
+                    ].map((c) => (
+                      <button
+                        key={c}
+                        className={category === c ? "chosen" : ""}
+                        onClick={() => setCategory(c)}
+                      >
+                        {c}
+                      </button>
+                    ))}
                   </div>
+                  <button
+                    className="mark"
+                    aria-pressed={marking}
+                    onClick={() => mark(!marking)}
+                  >
+                    <Star size={15} />
+                    {marking ? "登録を終了" : "お気に入りを編集"}
+                  </button>
                   <small>
                     スロット {slot + 1} ・ {labels[blocks[slot]]} を入れ替え
                   </small>
@@ -546,7 +651,16 @@ function App() {
                   {items.map(({ id, name }) => (
                     <button
                       key={id}
+                      className={favorites.includes(id) ? "pinned" : ""}
                       onClick={() => {
+                        if (marking) {
+                          favorite(
+                            favorites.includes(id)
+                              ? favorites.filter((v) => v !== id)
+                              : [...favorites, id],
+                          );
+                          return;
+                        }
                         setBlocks(blocks.map((b, j) => (slot === j ? id : b)));
                         open("");
                       }}
@@ -647,7 +761,7 @@ function App() {
                   />
                 </label>
                 <p>
-                  ドアは設置操作で開閉。しゃがむと足場の端で止まります。画面をドラッグして見回し、中央の
+                  はしごは重なって上下の矢印で昇降。収納箱を押すと建材を共有できます。水源と溶岩は取り除くと流れが止まります。ドアは設置操作で開閉。しゃがむと足場の端で止まります。画面をドラッグして見回し、中央の
                   ＋
                   で狙います。羽根で飛行、矢印で上下、壊す・置くは長押しで連続操作できます。
                 </p>

@@ -22,7 +22,7 @@ test("large addresses and new ores survive the server boundary only for large ro
     for (const e of [
       [i, 123],
       [i + 1, 120],
-      [i, 124],
+      [i, 220],
       [0, 1],
     ])
       receive(peer, [peer], store, encode(e), w);

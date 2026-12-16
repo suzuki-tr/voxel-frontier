@@ -567,3 +567,53 @@ button:disabled {
     transform: translateX(-50%);
   }
 }
+.grid .pinned {
+  position: relative;
+  outline: 2px solid #db8f19;
+}
+.grid .pinned:after {
+  content: "★";
+  color: #ffdf72;
+  position: absolute;
+  right: 4px;
+  top: 0;
+  font-size: 16px;
+}
+.mark {
+  display: inline-flex;
+  font-size: 12px;
+  min-height: 34px;
+  padding: 6px 10px;
+  margin: 4px 8px;
+}
+.mark[aria-pressed="true"] {
+  background: #95512a;
+}
+.chest {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.chest > div {
+  position: relative;
+}
+.chest button:first-child {
+  width: 100%;
+  flex-direction: column;
+  min-height: 82px;
+  font-size: 11px;
+}
+.chest button:nth-child(2) {
+  position: absolute;
+  top: 0;
+  right: 0;
+  min-height: 30px;
+  padding: 5px;
+  background: #583734;
+}
+@media (max-width: 620px) and (max-height: 410px) {
+  .socialbar {
+    top: 58px;
+    left: 50%;
+  }
+}

@@ -34,6 +34,9 @@ new WebSocketServer({
   const peers = rooms.get(room) ?? new Set<Peer>();
   rooms.set(room, peers);
   const store = {
+    current: (i: number) =>
+      db.prepare("SELECT b FROM edits WHERE room=? AND i=?").get(room, i)?.b as
+        number | undefined,
     save: ([i, b]: Edit) => save.run(room, i, b),
     all: () => all.all(room).map((r) => [Number(r.i), Number(r.b)] as Edit),
   };

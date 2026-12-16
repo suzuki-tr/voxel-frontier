@@ -81,7 +81,7 @@ try {
       ),
   );
   await a.getByLabel("ブロック一覧").tap();
-  assert.equal(await a.locator(".grid button").count(), 113);
+  assert.equal(await a.locator(".grid button").count(), 207);
   await a.getByPlaceholder("ブロックを検索").fill("水晶");
   await a.getByText("水晶", { exact: true }).tap();
   await a.locator("footer b").waitFor();

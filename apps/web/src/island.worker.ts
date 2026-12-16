@@ -1,3 +1,6 @@
+import { flow } from "./flow";
+const sources = new Set<number>();
+let streams = new Map<number, number>();
 import { illuminate, radius } from "./light";
 const lamps = new Set<number>();
 import wasm from "./terrain.generated";
@@ -28,7 +31,10 @@ self.onmessage = async ({ data }) => {
     cells.fill(1, 15 * layer, 16 * layer);
   }
   const chunks = new Set<number>(data.chunks);
+  if (data.edits.length) for (const i of streams.keys()) cells[i] = 0;
   for (const [i, b] of data.edits) {
+    if (b === 130 || b === 131) sources.add(i);
+    else sources.delete(i);
     cells[i] = b;
     const removed = lamps.delete(i);
     if (b >= 117 && b <= 119) lamps.add(i);
@@ -40,6 +46,23 @@ self.onmessage = async ({ data }) => {
           if (u >= 0 && v >= 0 && u < width && v < width)
             chunks.add(Math.floor(u / 16) + (width / 16) * Math.floor(v / 16));
     }
+  }
+  if (data.edits.length && (streams.size || sources.size)) {
+    const next = flow(cells, sources, width);
+    const patch: number[][] = [];
+    for (const [i, b] of next) cells[i] = b;
+    for (const i of new Set([...streams.keys(), ...next.keys()])) {
+      if (streams.get(i) === next.get(i)) continue;
+      patch.push([i, cells[i]]);
+      for (const j of [i, i - 1, i + 1, i - width, i + width])
+        if (j >= 0 && j < cells.length)
+          chunks.add(
+            Math.floor((j % width) / 16) +
+              (Math.floor((Math.floor(j / width) % width) / 16) * width) / 16,
+          );
+    }
+    streams = next;
+    if (data.seed === undefined) self.postMessage({ patch });
   }
   if (data.edits.length)
     field = lamps.size ? illuminate(cells, lamps, width) : null;

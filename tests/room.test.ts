@@ -15,7 +15,7 @@ test("room limits, validation and replay", () => {
   for (const packet of [
     [9216, 3],
     [-1, 1],
-    [9216, 124],
+    [9216, 220],
     [0, 1],
     [1.5, 1],
   ])
@@ -28,4 +28,19 @@ test("room limits, validation and replay", () => {
     id: "a",
     edits,
   });
+});
+test("conditional undo preserves a collaborator's replacement", () => {
+  let current = 219;
+  const peer: Peer = { player: { id: "a" }, send: () => {}, update: () => {} };
+  const store = {
+    current: () => current,
+    all: () => [],
+    save: ([, b]: Edit) => {
+      current = b;
+    },
+  };
+  receive(peer, [peer], store, encode([9216, 0, 124]));
+  assert.equal(current, 219);
+  receive(peer, [peer], store, encode([9216, 0, 219]));
+  assert.equal(current, 0);
 });

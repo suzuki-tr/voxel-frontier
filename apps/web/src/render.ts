@@ -1,3 +1,4 @@
+import { tile, waterBlock, liquid } from "./blocks";
 import { avatar } from "./avatar";
 import type { Member } from "../../../packages/protocol/social";
 import { sky } from "./sky";
@@ -8,8 +9,8 @@ import { palette, labels, parts, glass, door } from "./blocks";
 export { labels, palette };
 function texture() {
   const canvas = document.createElement("canvas");
-  canvas.width = 16 * 124;
-  canvas.height = 48;
+  canvas.width = 16 * 110;
+  canvas.height = 96;
   const c = canvas.getContext("2d")!;
   let rand = 91;
   const random = () =>
@@ -17,7 +18,7 @@ function texture() {
   for (let b = 1; b < labels.length; b++)
     for (let side = 0; side < 3; side++) {
       c.save();
-      c.translate(16 * b, side * 16);
+      c.translate(16 * (b % 110), side * 16 + 48 * Math.floor(b / 110));
       c.fillStyle = palette[b === 1 && side ? 2 : b];
       c.fillRect(0, 0, 16, 16);
       if (b === 1 && side === 1) {
@@ -88,7 +89,7 @@ function texture() {
         for (const x of [1, 12])
           for (const y of [1, 12]) c.fillRect(x, y, 3, 3);
       }
-      if (b >= 120) {
+      if (b >= 120 && b <= 123) {
         c.fillStyle = "#686474";
         c.fillRect(0, 0, 16, 16);
         for (let k = 0; k < 28; k++) {
@@ -100,6 +101,38 @@ function texture() {
             3,
             2,
           );
+        }
+      }
+      if (b >= 124) {
+        c.fillStyle = palette[b];
+        c.fillRect(0, 0, 16, 16);
+        const log = b >= 140 && (b - 140) % 8 === 0;
+        for (let n = 0; n < 48; n++) {
+          c.fillStyle = n % 2 ? "#fff2" : "#21122822";
+          c.fillRect(
+            Math.floor(random() * 16),
+            Math.floor(random() * 16),
+            log ? 1 : 4,
+            log ? 6 : 1,
+          );
+        }
+        if ((b >= 140 && !log) || b === 124 || b === 125) {
+          c.fillStyle = "#34202c55";
+          for (let y = 0; y < 16; y += 4) c.fillRect(0, y, 16, 1);
+        }
+        if (b === 125) {
+          c.fillStyle = "#fff5d7";
+          for (let x = 2; x < 14; x += 5)
+            for (let y = 2; y < 9; y += 3) c.fillRect(x, y, 4, 2);
+        }
+        if (b === 131) {
+          c.fillStyle = "#ffd442";
+          for (let j = 0; j < 9; j++)
+            c.fillRect((j * 7) % 16, (j * 5) % 16, 3, 2);
+        }
+        if (b === 124) {
+          c.strokeStyle = "#653822";
+          c.strokeRect(0.5, 0.5, 15, 15);
         }
       }
       c.restore();
@@ -194,7 +227,12 @@ export function renderer(canvas: HTMLCanvasElement, width: number) {
             break;
           }
         }
-      for (const [ox, oy, oz, w, h, l] of parts(b, cells, i, width)) {
+      for (const [ox, oy, oz, w, h, l, skin = tile(b)] of parts(
+        b,
+        cells,
+        i,
+        width,
+      )) {
         const start = positions.length / 3;
         for (let j = 0; j < 4; j++) {
           const k = 4 * f + j;
@@ -204,7 +242,8 @@ export function renderer(canvas: HTMLCanvasElement, width: number) {
             z + oz + (0.5 + corners.getZ(k)) * l,
           );
           colors.push(shade, shade, shade);
-          if (b >= 117 && b <= 119) glow.push(1, 1, 1);
+          if ((b >= 117 && b <= 119) || b === 131 || b === 221)
+            glow.push(1, 1, 1);
           else
             glow.push(
               rgb[0] * intensity,
@@ -212,11 +251,13 @@ export function renderer(canvas: HTMLCanvasElement, width: number) {
               rgb[2] * intensity,
             );
           coords.push(
-            (b + 0.02 + uv.getX(k) * 0.96) / 124,
-            1 - (side + 0.98 - uv.getY(k) * 0.96) / 3,
+            ((skin % 110) + 0.02 + uv.getX(k) * 0.96) / 110,
+            1 -
+              (3 * Math.floor(skin / 110) + side + 0.98 - uv.getY(k) * 0.96) /
+                6,
           );
         }
-        (b === 8 ? water : index).push(
+        (waterBlock(b) ? water : index).push(
           start,
           start + 2,
           start + 1,

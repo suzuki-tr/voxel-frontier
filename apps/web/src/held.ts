@@ -1,3 +1,4 @@
+import { tile, waterBlock, liquid } from "./blocks";
 import * as T from "three";
 import { parts } from "./blocks";
 export function held(map: T.Texture) {
@@ -29,7 +30,7 @@ export function held(map: T.Texture) {
     changed = now;
     const boxes = parts(b, neighbor, 150);
     const center = new T.Vector3();
-    for (const [x, y, z, w, h, d] of boxes) {
+    for (const [x, y, z, w, h, d, skin = tile(b)] of boxes) {
       const geo = new T.BoxGeometry(w, h, d),
         uv = geo.attributes.uv;
       const shades: number[] = [];
@@ -38,8 +39,9 @@ export function held(map: T.Texture) {
           side = face === 2 ? 0 : face === 3 ? 2 : 1;
         uv.setXY(
           j,
-          (b + 0.02 + uv.getX(j) * 0.96) / 124,
-          1 - (side + 0.98 - uv.getY(j) * 0.96) / 3,
+          ((skin % 110) + 0.02 + uv.getX(j) * 0.96) / 110,
+          1 -
+            (3 * Math.floor(skin / 110) + side + 0.98 - uv.getY(j) * 0.96) / 6,
         );
         const shade = [0.75, 0.51, 1, 0.42, 0.85, 0.66][face];
         shades.push(shade, shade, shade);
