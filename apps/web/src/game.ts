@@ -1,3 +1,4 @@
+import { atlas as makeAtlas } from "./atlas";
 import { slotAddress, chestBase } from "../../../packages/protocol/building";
 import { liquid, transient, waterBlock } from "./blocks";
 import {
@@ -7,7 +8,7 @@ import {
 } from "../../../packages/protocol/social";
 import { widthFor, visibleChunks } from "../../../packages/protocol/layout.ts";
 import { door, flower, parts } from "./blocks";
-import { effect, scenery } from "./sound";
+import { effect, scenery, ambience } from "./sound";
 import { Vector3 } from "three";
 import { renderer } from "./render";
 import {
@@ -43,6 +44,7 @@ export function game(
   const view = renderer(canvas, width),
     pos = new Vector3(width / 2 + 0.5, 16, width / 2 + 19.5),
     dir = new Vector3();
+  const atlas = makeAtlas(width, room, pos);
   let cells: Uint8Array | undefined, worker: Worker, ws: WebSocket;
   let yaw = -0.08,
     pitch = -0.39,
@@ -179,6 +181,8 @@ export function game(
     let left = initial.length;
     worker.onerror = () => status("地形生成エラー");
     worker.onmessage = ({ data }) => {
+      if (data.cells) atlas.invalidate();
+      if (data.patch) for (const [i] of data.patch) atlas.invalidate(i);
       if (data.patch) {
         if (cells)
           for (const [i, b] of data.patch)
@@ -209,6 +213,7 @@ export function game(
     });
   }
   function apply(edit: Edit) {
+    atlas.invalidate(edit[0]);
     const [i, b] = edit,
       x = i % width,
       z = Math.floor(i / width) % width;
@@ -620,6 +625,14 @@ export function game(
     const fresh = stream();
     if (fresh.length) worker.postMessage({ chunks: fresh, edits: [] });
     scenery(now, input.mode, cells!, width, pos.x, pos.y, pos.z);
+    if (input.sound && !input.paused) ambience(now);
+    view.animals(
+      atlas.update(cells!, now),
+      Date.now() / 1000,
+      pos,
+      input.low,
+      view.tint,
+    );
     view.frame(now, input);
   }
   requestAnimationFrame(frame);
@@ -635,6 +648,35 @@ export function game(
   canvas.addEventListener("webglcontextlost", (e) => e.preventDefault());
   canvas.addEventListener("webglcontextrestored", () => location.reload());
   return {
+    atlas,
+    map: (c: HTMLCanvasElement, large: boolean) => atlas.draw(c, yaw, large),
+    camp: () => {
+      if (!ready || !ground || input.fly || swimming || collides())
+        return false;
+      atlas.save();
+      return true;
+    },
+    respawn: () => {
+      if (!ready) return false;
+      const before = pos.clone();
+      for (const point of [atlas.home(), atlas.start]) {
+        pos.copy(point);
+        for (; pos.y <= 47; pos.y++) {
+          if (collides() || wet(0.12)) continue;
+          pos.y -= 0.05;
+          const safe = collides();
+          pos.y += 0.05;
+          if (!safe) continue;
+          vertical = 0;
+          ground = true;
+          launch = requested = false;
+          input.up = input.down = false;
+          return true;
+        }
+      }
+      pos.copy(before);
+      return false;
+    },
     closeChest: () => {
       opened = -1;
     },

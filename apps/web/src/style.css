@@ -836,3 +836,120 @@ select {
   padding: 8px;
   border-radius: 9px;
 }
+canvas.atlas {
+  position: static;
+  display: block;
+  aspect-ratio: 1;
+  height: auto;
+  image-rendering: pixelated;
+  border-radius: 9px;
+  touch-action: manipulation;
+}
+.radar {
+  position: fixed;
+  left: var(--gap);
+  top: calc(max(14px, env(safe-area-inset-top)) + 64px);
+  padding: 4px;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 98px;
+  font-size: 11px;
+  letter-spacing: 0.3px;
+}
+.radar .atlas {
+  width: 92px;
+}
+.radar em {
+  display: block;
+  color: #ffa6ae;
+  font-style: normal;
+}
+section:has(.expedition) {
+  width: min(880px, 97vw);
+  max-height: 96dvh;
+  padding: 14px;
+}
+section:has(.expedition) h2 {
+  font-size: 18px;
+  margin-bottom: 8px;
+}
+.expedition {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  justify-content: center;
+}
+.expedition .atlas {
+  width: min(55vw, calc(96dvh - 90px), 520px);
+  cursor: crosshair;
+}
+.expedition > div {
+  flex: 1;
+  max-height: calc(96dvh - 90px);
+  overflow: auto;
+  padding: 5px;
+}
+.expedition p {
+  font-size: 12px;
+  margin: 9px 0;
+}
+.expedition button {
+  width: 100%;
+  margin-bottom: 7px;
+  touch-action: pan-y;
+}
+.expedition b {
+  font: 700 16px monospace;
+}
+.expedition em {
+  color: #b62050;
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: center;
+  font-size: 12px;
+  padding: 7px;
+}
+.legend i {
+  display: inline-block;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 2px solid #153541;
+  vertical-align: middle;
+  margin-right: 3px;
+}
+@media (max-width: 700px), (max-height: 530px) {
+  .radar {
+    top: calc(max(8px, env(safe-area-inset-top)) + 52px);
+    min-width: 76px;
+    font-size: 10px;
+  }
+  .radar .atlas {
+    width: 70px;
+  }
+}
+@media (max-height: 355px) {
+  .radar .atlas {
+    width: 47px;
+  }
+  .radar em {
+    display: none;
+  }
+}
+@media (orientation: portrait) {
+  .expedition {
+    flex-direction: column;
+    gap: 6px;
+  }
+  .expedition .atlas {
+    width: min(85vw, 47dvh);
+  }
+  .expedition > div {
+    width: 100%;
+    max-height: none;
+    overflow: visible;
+  }
+}

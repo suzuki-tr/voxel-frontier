@@ -96,3 +96,57 @@ export function effect(b: number, place: boolean) {
   tone.start(t);
   tone.stop(t + 0.15);
 }
+
+let nextCall = 6500;
+export function ambience(now: number) {
+  if (now < nextCall || !audio || audio.state !== "running") return;
+  nextCall = now + 10500 + Math.random() * 11500;
+  const ctx = audio,
+    t = ctx.currentTime;
+  if (region === "水辺") {
+    const noise = ctx.createBuffer(
+      1,
+      Math.floor(ctx.sampleRate * 2),
+      ctx.sampleRate,
+    );
+    const samples = noise.getChannelData(0);
+    for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+    const wave = ctx.createBufferSource(),
+      filter = ctx.createBiquadFilter(),
+      vol = ctx.createGain();
+    wave.buffer = noise;
+    filter.type = "lowpass";
+    filter.frequency.value = 650;
+    vol.gain.setValueAtTime(0, t);
+    vol.gain.linearRampToValueAtTime(0.075, t + 0.55);
+    vol.gain.linearRampToValueAtTime(0, t + 1.96);
+    wave.connect(filter).connect(vol).connect(ctx.destination);
+    wave.start(t);
+  } else if ((region === "草原" || region === "森") && sky !== "夜") {
+    const base = 1620 + Math.random() * 450;
+    for (const [offset, ratio] of [
+      [0, 1],
+      [0.19, 1.24],
+      [0.36, 1.12],
+    ]) {
+      const at = t + offset,
+        osc = ctx.createOscillator(),
+        gain = ctx.createGain();
+      osc.frequency.setValueAtTime(base * ratio, at);
+      osc.frequency.exponentialRampToValueAtTime(
+        base * ratio * 1.27,
+        at + 0.055,
+      );
+      osc.frequency.exponentialRampToValueAtTime(
+        base * ratio * 0.88,
+        at + 0.15,
+      );
+      gain.gain.setValueAtTime(0, at);
+      gain.gain.linearRampToValueAtTime(0.006, at + 0.035);
+      gain.gain.exponentialRampToValueAtTime(0.00001, at + 0.15);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(at);
+      osc.stop(at + 0.16);
+    }
+  }
+}

@@ -1,3 +1,4 @@
+import { wildlife } from "./wildlife";
 import { tile, waterBlock, liquid } from "./blocks";
 import { avatar } from "./avatar";
 import type { Member } from "../../../packages/protocol/social";
@@ -455,6 +456,8 @@ export function renderer(canvas: HTMLCanvasElement, width: number) {
           chunks.delete(key);
         }
     },
+    animals: wildlife(scene),
+    tint: cycle.tint,
     swing: hand.swing,
     burst,
     draw,

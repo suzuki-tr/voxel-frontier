@@ -25,7 +25,7 @@ try {
   await p.waitForSelector("footer");
   await p.waitForSelector("aside", { state: "hidden" });
   await p.getByLabel("設定", { exact: true }).tap();
-  await p.locator("select").first().selectOption("5");
+  await p.getByLabel("描画距離").selectOption("5");
   await p.locator("select").last().selectOption("day");
   await p.getByLabel("閉じる").tap();
   await p.waitForTimeout(1200);
@@ -45,7 +45,7 @@ try {
   await p.keyboard.up("ShiftLeft");
   assert.ok(
     await p
-      .locator("canvas")
+      .locator("canvas:not(.atlas)")
       .evaluate((c) => c.style.filter.includes("brightness")),
   );
   s.close();

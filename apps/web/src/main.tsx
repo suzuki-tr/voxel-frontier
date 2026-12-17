@@ -1,3 +1,4 @@
+import { Explore } from "./explore";
 import { Mini } from "./mini";
 import { Undo2, Redo2, Star } from "lucide-react";
 import { Community } from "./community";
@@ -421,6 +422,7 @@ function App() {
         }}
         onWheel={(e) => select((slot + (e.deltaY > 0 ? 1 : 8)) % 9)}
       />
+      {!modal && <Explore engine={engine} open={open} />}
       <header>
         <button className="world" onClick={() => open("ワールド")}>
           <Block id={1} />
@@ -611,6 +613,9 @@ function App() {
                 send={(c) => engine.current?.send(c)}
                 chat={modal === "チャット"}
               />
+            )}
+            {modal === "探検マップ" && (
+              <Explore large engine={engine} open={open} />
             )}
             {modal === "収納箱" && chest && (
               <>
@@ -866,7 +871,7 @@ function App() {
                   </>
                 )}
                 <label>
-                  効果音
+                  効果音・環境音
                   <input
                     type="checkbox"
                     checked={sound}
