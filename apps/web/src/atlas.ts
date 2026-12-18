@@ -5,6 +5,7 @@ export function atlas(w: number, room: string, pos: Vector3) {
   const chart = document.createElement("canvas");
   chart.width = chart.height = w;
   const ctx = chart.getContext("2d")!;
+  const deep = new Uint8Array(w * w);
   const top = new Uint8Array(w * w),
     height = new Uint8Array(w * w);
   const changed = new Set<number>();
@@ -30,7 +31,12 @@ export function atlas(w: number, room: string, pos: Vector3) {
         while (y > 0 && (!data[i + layer * y] || flower(data[i + layer * y])))
           y--;
         const b = data[i + layer * y];
-        if (height[i] !== y || top[i] !== b) reroute = true;
+        const submerged = Number(
+          (b === 8 || b === 130) && waterBlock(data[i + layer * (y - 1)]),
+        );
+        if (height[i] !== y || top[i] !== b || deep[i] !== submerged)
+          reroute = true;
+        deep[i] = submerged;
         top[i] = b;
         height[i] = y;
         ctx.fillStyle = waterBlock(b)
@@ -50,7 +56,7 @@ export function atlas(w: number, room: string, pos: Vector3) {
       }
       dirty = false;
       changed.clear();
-      if (reroute) paths = routes(top, height, w);
+      if (reroute) paths = routes(top, height, w, deep);
     }
     return paths;
   }
@@ -81,7 +87,30 @@ export function atlas(w: number, room: string, pos: Vector3) {
         large ? 8 : 5,
       );
     mark(home.x, home.z, "#fff", large ? 10 : 7);
-    if (pin) mark(pin.x, pin.z, "#ff5274", large ? 11 : 7);
+    if (pin) {
+      const dx = pin.x - pos.x,
+        dz = pin.z - pos.z;
+      const reach = Math.max(Math.abs(dx), Math.abs(dz));
+      if (!large && reach > 20) {
+        g.save();
+        g.translate(
+          s / 2 + (dx * 20 * scale) / reach,
+          s / 2 + (dz * 20 * scale) / reach,
+        );
+        g.rotate(Math.atan2(dz, dx));
+        g.beginPath();
+        g.moveTo(11, 0);
+        g.lineTo(-8, -9);
+        g.lineTo(-8, 9);
+        g.closePath();
+        g.fillStyle = "#ff5274";
+        g.strokeStyle = "#fff";
+        g.lineWidth = 3;
+        g.fill();
+        g.stroke();
+        g.restore();
+      } else mark(pin.x, pin.z, "#ff5274", large ? 11 : 7);
+    }
     g.save();
     g.translate(ox + pos.x * scale, oz + pos.z * scale);
     g.rotate(-yaw);
@@ -120,6 +149,20 @@ export function atlas(w: number, room: string, pos: Vector3) {
         changed.add(i);
         if (i + w < w * w) changed.add(i + w);
       }
+    },
+    locate: (kind: number) => {
+      let nearest = Infinity;
+      for (const a of paths) {
+        if (a.kind !== kind) continue;
+        const x = a.x + (a.dx * a.length) / 2,
+          z = a.z + (a.dz * a.length) / 2;
+        const distance = Math.hypot(pos.x - x, pos.z - z);
+        if (distance < nearest) {
+          nearest = distance;
+          pin = { x, z };
+        }
+      }
+      return Number.isFinite(nearest);
     },
     mark: (x: number, z: number) => (pin = { x: x * w, z: z * w }),
     clear: () => (pin = null),

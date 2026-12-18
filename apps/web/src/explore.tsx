@@ -71,18 +71,32 @@ export function Explore({
           <br />
           白い丸が復帰地点
         </p>
-        <strong>動物の生息地</strong>
+        <strong>動物を選んで最寄りの生息地へ</strong>
         <div className="legend">
           {info?.animals.map((k) => (
-            <span key={k}>
+            <button
+              key={k}
+              onClick={() =>
+                say(
+                  engine.current?.atlas.locate(k)
+                    ? species[k] + "の生息地を指定しました"
+                    : "生息地が変わりました",
+                )
+              }
+            >
               <i style={{ background: swatches[k] }} />
               {species[k]}
-            </span>
+            </button>
           ))}
         </div>
-        <p>地図をタップして目的地を指定</p>
+        <p role="status">{note || "地図をタップして目的地を指定"}</p>
         {info?.distance != null && (
-          <button onClick={() => engine.current?.atlas.clear()}>
+          <button
+            onClick={() => {
+              engine.current?.atlas.clear();
+              say("");
+            }}
+          >
             目的地を消す
           </button>
         )}
@@ -105,7 +119,6 @@ export function Explore({
         >
           復帰地点に戻る
         </button>
-        <small role="status">{note}</small>
       </div>
     </div>
   );

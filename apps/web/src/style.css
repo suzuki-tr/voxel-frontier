@@ -953,3 +953,27 @@ section:has(.expedition) h2 {
     overflow: visible;
   }
 }
+.expedition .legend {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  padding: 7px 0;
+}
+.legend button {
+  min-height: 38px;
+  margin: 0;
+  gap: 3px;
+  padding: 3px 1px;
+  background: white;
+  color: #143348;
+  font-size: 12px;
+  box-shadow: 0 2px #b7cfce;
+  border-radius: 9px;
+}
+.legend button:active {
+  background: #bdff87;
+}
+.legend i {
+  flex: none;
+  margin: 0;
+}

@@ -31,8 +31,21 @@ try {
   await map();
   await p.screenshot({ path: "/tmp/exmap.png" });
   console.log(await p.locator(".expedition").innerText());
-  for (const name of ["ライオン", "ヘビ", "ワニ", "魚"])
+  for (const name of [
+    "ライオン",
+    "ヘビ",
+    "ワニ",
+    "魚",
+    "ゾウ",
+    "キリン",
+    "パンダ",
+    "ペンギン",
+    "サメ",
+  ])
     await p.locator(".legend").getByText(name).waitFor({ timeout: 4000 });
+  await p.locator(".legend").getByText("キリン").tap();
+  await p.getByText("キリンの生息地を指定しました").waitFor();
+  await p.getByText("目的地を消す").tap();
   await p.locator(".atlas").tap({ position: { x: 35, y: 65 } });
   await p.getByText("目的地を消す").waitFor();
   await p.getByText("ここを復帰地点にする").tap();

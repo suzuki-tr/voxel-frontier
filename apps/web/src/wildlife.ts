@@ -1,7 +1,27 @@
 import * as T from "three";
 import { waterBlock } from "./blocks.ts";
-export const species = ["ライオン", "ワニ", "ヘビ", "魚"] as const;
-export const swatches = ["#ffb332", "#84e190", "#e099fd", "#81ebff"];
+export const species = [
+  "ライオン",
+  "ワニ",
+  "ヘビ",
+  "魚",
+  "ゾウ",
+  "キリン",
+  "パンダ",
+  "ペンギン",
+  "サメ",
+] as const;
+export const swatches = [
+  "#ffb332",
+  "#84e190",
+  "#e099fd",
+  "#81ebff",
+  "#babfdb",
+  "#f47839",
+  "#fff3a6",
+  "#ed90b3",
+  "#2876cf",
+];
 export type Route = {
   kind: number;
   x: number;
@@ -12,26 +32,60 @@ export type Route = {
   length: number;
   phase: number;
 };
-export function routes(top: Uint8Array, height: Uint8Array, w: number) {
+export function routes(
+  top: Uint8Array,
+  height: Uint8Array,
+  w: number,
+  deep?: Uint8Array,
+) {
   const list: Route[] = [];
+  const forest = new Uint8Array(top.length);
+  for (let i = 0; i < top.length; i++)
+    if (top[i] === 6 || top[i] === 9 || top[i] === 132) {
+      for (
+        let z = Math.max(0, Math.floor(i / w) - 4);
+        z <= Math.min(w - 1, Math.floor(i / w) + 4);
+        z++
+      ) {
+        forest.fill(
+          1,
+          z * w + Math.max(0, (i % w) - 4),
+          z * w + Math.min(w, (i % w) + 5),
+        );
+      }
+    }
   // Search both directions for level, continuous habitat. Keep a margin for tails.
-  for (let k = 0; k < 4; k++) {
-    const water = k === 1 || k === 3;
-    const valid = (i: number) =>
-      water ? waterBlock(top[i]) : top[i] === 1 || top[i] === 5;
-    for (let n = 0; n < w / 32; n++) {
+  for (let k = 0; k < species.length; k++) {
+    const water = k === 1 || k === 3 || k === 8;
+    const valid = (i: number) => {
+      switch (k) {
+        case 4:
+        case 5:
+          return top[i] === 1;
+        case 6:
+          return top[i] === 1 && forest[i] === 1;
+        case 7:
+          return top[i] === 10;
+        case 8:
+          return !!deep?.[i];
+        default:
+          return water ? waterBlock(top[i]) : top[i] === 1 || top[i] === 5;
+      }
+    };
+    const candidates: number[] = [];
+    for (let i = 0; i < top.length; i++) if (valid(i)) candidates.push(i);
+    for (let n = 0; n < (k < 4 ? w / 32 : w / 48); n++) {
       const tx =
-        n === 0 && !water
+        n === 0 && !water && k < 4
           ? w / 2 + (k === 0 ? -2 : 3)
           : w * (0.1 + 0.8 * ((0.73 * n + 0.27 * k + 0.19) % 1));
       const tz =
-        n === 0 && !water
+        n === 0 && !water && k < 4
           ? w / 2 + (k === 0 ? 14 : 16)
           : w * (0.1 + 0.8 * ((0.47 * n + 0.31 * k + 0.15) % 1));
       let best: Route | undefined,
         cost = Infinity;
-      for (let i = 0; i < top.length; i++) {
-        if (!valid(i)) continue;
+      for (const i of candidates) {
         const x = i % w,
           z = Math.floor(i / w);
         const dist = (x - tx) ** 2 + (z - tz) ** 2;
@@ -49,10 +103,13 @@ export function routes(top: Uint8Array, height: Uint8Array, w: number) {
               height[j] !== height[i]
             )
               break;
-            if (k < 2 && [j - f, j + f].some((a) => height[a] > height[i]))
+            if (
+              (k < 2 || k >= 4) &&
+              (height[j - f] > height[i] || height[j + f] > height[i])
+            )
               break;
           }
-          if (r < 3) continue;
+          if (r < ([4, 5, 8].includes(k) ? 4 : 3)) continue;
           const c =
             dist + (6 - r) * 3 + (n && k === 2 && top[i] !== 5 ? 80 : 0);
           if (
@@ -83,7 +140,7 @@ export function wildlife(scene: T.Scene) {
   light.position.set(5, 9, 3);
   scene.add(light, new T.HemisphereLight("#eff8ff", "#dbc29a", 1.85));
   const material = new T.MeshLambertMaterial();
-  const mesh = new T.InstancedMesh(new T.BoxGeometry(), material, 1024);
+  const mesh = new T.InstancedMesh(new T.BoxGeometry(), material, 2048);
   mesh.frustumCulled = false;
   mesh.count = 0;
   scene.add(mesh);
@@ -214,6 +271,159 @@ export function wildlife(scene: T.Scene) {
         );
       if (wave > 0.1)
         box("#ec4660", wave * 0.22, 0.335, 0.98, 0.035, 0.025, 0.2);
+    } else if (k === 4) {
+      const grey = "#8695a8",
+        ear = "#64748a";
+      box(grey, 0, 1.25, 0, 1.26, 1.14, 1.78);
+      box(grey, 0, 1.45, 0.99, 1.04, 0.96, 0.85);
+      box(ear, 0.14 * wave, 1, -0.96, 0.08, 0.77, 0.08);
+      for (const s of [-1, 1]) {
+        box(ear, s * 0.65, 1.46, 0.9 + 0.09 * wave, 0.5, 0.91, 0.21);
+        box("#bd9299", s * 0.66, 1.48, 1.02 + 0.09 * wave, 0.34, 0.59, 0.07);
+        box(ink, s * 0.33, 1.56, 1.43, 0.105, 0.105, 0.04);
+        box(cream, s * 0.3, 1.12, 1.6, 0.105, 0.105, 0.55, 0.26);
+        for (const end of [-1, 1]) {
+          const a = s * end * stride * 0.17;
+          box(grey, s * 0.394, 0.51, end * 0.59 + a, 0.38, 0.91, 0.4, -a);
+          box(ear, s * 0.394, 0.112, end * 0.59 + 2 * a, 0.41, 0.21, 0.44);
+        }
+      }
+      for (let j = 0; j < 8; j++) {
+        const size = 0.28 - 0.014 * j;
+        box(
+          grey,
+          Math.sin(t - j * 0.16) * 0.032 * j,
+          1.43 - 0.159 * j + 0.022 * j * (1 + wave),
+          1.5 + 0.012 * j * j,
+          size,
+          0.22,
+          size,
+        );
+      }
+    } else if (k === 5) {
+      const gold = "#f0ab41",
+        spot = "#924723";
+      box(gold, 0, 1.54, 0, 0.71, 0.75, 1.36);
+      box(gold, 0, 2.51, 0.71, 0.42, 1.82, 0.44, 0.2);
+      box(spot, 0, 2.55, 0.48, 0.14, 1.67, 0.12, 0.2);
+      box(gold, 0, 3.48, 0.99, 0.55, 0.52, 0.75);
+      box(cream, 0, 3.37, 1.41, 0.47, 0.29, 0.38);
+      for (const s of [-1, 1]) {
+        box(spot, s * 0.14, 3.84, 0.87, 0.075, 0.32, 0.075);
+        box(spot, s * 0.14, 4, 0.87, 0.13, 0.11, 0.13);
+        box(gold, s * 0.34, 3.64, 0.85, 0.22, 0.12, 0.18);
+        box(ink, s * 0.26, 3.55, 1.27, 0.068, 0.105, 0.113);
+        box(spot, s * 0.12, 3.41, 1.604, 0.06, 0.05, 0.03);
+        for (let j = 0; j < 4; j++) {
+          box(
+            spot,
+            s * 0.211,
+            1.98 + j * 0.36,
+            0.6 + j * 0.073,
+            0.033,
+            0.19,
+            0.23,
+            0.2,
+          );
+          box(
+            spot,
+            s * 0.36,
+            1.48 + 0.19 * (j % 2),
+            -0.5 + j * 0.33,
+            0.038,
+            0.27,
+            0.23,
+          );
+        }
+        for (const end of [-1, 1]) {
+          const a = s * end * stride * 0.2;
+          box(gold, s * 0.235, 0.72, end * 0.46 + a, 0.175, 1.33, 0.2, -a);
+          box(spot, s * 0.235, 0.1, end * 0.46 + 1.66 * a, 0.2, 0.18, 0.23);
+        }
+      }
+      box(spot, wave * 0.09, 1.22, -0.73, 0.07, 0.85, 0.09);
+    } else if (k === 6) {
+      const fur = "#faf7e7",
+        black = "#292b39";
+      box(fur, 0, 0.6, -0.15, 0.84, 0.76, 1.04);
+      box(black, 0, 0.63, 0.27, 0.87, 0.79, 0.34);
+      box(fur, 0, 0.86, 0.64, 0.86, 0.73, 0.67);
+      box(fur, 0, 0.75, 1, 0.46, 0.24, 0.18);
+      box(black, 0, 0.815, 1.105, 0.16, 0.09, 0.04);
+      for (const s of [-1, 1]) {
+        box(black, s * 0.34, 1.22, 0.57, 0.25, 0.24, 0.21);
+        box(black, s * 0.236, 0.927, 0.993, 0.209, 0.218, 0.055);
+        box("#fff", s * 0.21, 0.96, 1.026, 0.046, 0.046, 0.015);
+        for (const end of [-1, 1])
+          box(
+            black,
+            s * 0.278,
+            0.244,
+            end * 0.39 - 0.08 + s * end * stride * 0.1,
+            0.286,
+            0.49,
+            0.34,
+            -s * end * stride * 0.22,
+          );
+      }
+    } else if (k === 7) {
+      const navy = "#20314c",
+        orange = "#ff9032";
+      box(navy, 0, 0.53, 0, 0.56, 0.85, 0.45);
+      box("#f9f3dc", 0, 0.51, 0.183, 0.46, 0.69, 0.17);
+      box(navy, 0, 1, 0.025, 0.54, 0.47, 0.5);
+      box(orange, 0, 0.945, 0.356, 0.21, 0.125, 0.214);
+      for (const s of [-1, 1]) {
+        box(cream, s * 0.17, 1.02, 0.276, 0.126, 0.154, 0.037);
+        box(ink, s * 0.17, 1.026, 0.3, 0.065, 0.08, 0.02);
+        box(navy, s * 0.33, 0.602, 0.02, 0.11, 0.51, 0.2, 0.36 + 0.27 * wave);
+        box(
+          orange,
+          s * 0.145,
+          0.071,
+          0.096 + stride * s * 0.09,
+          0.218,
+          0.133,
+          0.383,
+        );
+      }
+    } else if (k === 8) {
+      const blue = "#506f8d",
+        grey = "#a1b8c7";
+      box(blue, 0, 0, 0, 0.72, 0.65, 1.67);
+      box(grey, 0, -0.202, 0.22, 0.73, 0.27, 1.42);
+      box(blue, 0, 0.01, 1, 0.61, 0.32, 0.54);
+      box(grey, 0, -0.225, 1, 0.5, 0.105, 0.43);
+      box(blue, 0, 0.5, 0.05, 0.11, 0.48, 0.32, -0.4);
+      box(blue, 0, 0.71, -0.06, 0.095, 0.22, 0.15, -0.4);
+      for (const s of [-1, 1]) {
+        box(ink, s * 0.305, 0.064, 0.966, 0.064, 0.09, 0.09);
+        box(blue, s * 0.533, -0.075, 0.17, 0.47, 0.09, 0.35);
+        for (let j = 0; j < 3; j++)
+          box("#354967", s * 0.363, 0.02, 0.54 + 0.076 * j, 0.018, 0.23, 0.034);
+        for (let j = 0; j < 5; j++)
+          box(
+            "#ffffff",
+            s * 0.208,
+            -0.166,
+            0.86 + j * 0.08,
+            0.045,
+            0.084,
+            0.045,
+          );
+      }
+      for (let j = 0; j < 4; j++)
+        box(
+          blue,
+          wave * j * 0.085,
+          0,
+          -0.86 - j * 0.176,
+          0.48 - 0.104 * j,
+          0.47 - 0.074 * j,
+          0.29,
+        );
+      box(blue, wave * 0.28, 0.19, -1.57, 0.11, 0.64, 0.24, -0.43);
+      box(blue, wave * 0.28, -0.15, -1.55, 0.11, 0.4, 0.21, 0.46);
     } else {
       box("#ff7145", 0, 0, 0, 0.19, 0.31, 0.56);
       box("#fff5ca", 0, 0, 0.08, 0.2, 0.32, 0.09);
@@ -237,7 +447,9 @@ export function wildlife(scene: T.Scene) {
       // Shared clock keeps patrols independent of frame rate. Pause to look
       // around at the ends of each route before turning back.
       const t = time + a.phase,
-        p = (t / (length + 2)) * (k === 3 ? 1.65 : 1.18);
+        p =
+          (t / (length + 2)) *
+          (k === 8 ? 2.25 : k === 4 ? 0.74 : k === 3 ? 1.65 : 1.18);
       const travel =
         ((1 - Math.max(-1, Math.min(1, 1.09 * Math.cos(p)))) * length) / 2;
       const speed = Math.sin(p),
@@ -249,18 +461,25 @@ export function wildlife(scene: T.Scene) {
       body.position.set(
         x + travel * a.dx,
         a.y +
-          (k === 3
-            ? -0.46 + 0.1 * Math.sin(t)
-            : k === 1
-              ? -0.1
-              : k === 0
-                ? 0.035 * Math.abs(stride)
-                : 0),
+          (k === 8
+            ? -0.86 + 0.13 * Math.sin(t)
+            : k === 3
+              ? -0.46 + 0.1 * Math.sin(t)
+              : k === 1
+                ? -0.1
+                : k === 0
+                  ? 0.035 * Math.abs(stride)
+                  : 0),
         z + travel * a.dz,
       );
-      body.rotation.y = angle;
+      body.rotation.set(
+        k === 5 ? 0.018 * stride : 0,
+        angle,
+        k === 7 ? 0.13 * stride : 0,
+        "YXZ",
+      );
       body.updateMatrix();
-      model(k, t * (k === 0 ? 2 : 4), stride);
+      model(k, t * (k === 4 ? 1.8 : k === 0 ? 2 : 4), stride);
     }
     material.color.copy(tint);
     mesh.count = count;
