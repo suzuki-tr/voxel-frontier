@@ -140,6 +140,8 @@ export function atlas(w: number, room: string, pos: Vector3) {
     };
   }
   return {
+    height,
+    top,
     draw,
     update,
     invalidate: (index?: number) => {

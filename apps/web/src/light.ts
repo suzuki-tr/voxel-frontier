@@ -40,6 +40,10 @@ export function illuminate(
   }
   return field;
 }
+let dawn = 0;
+export function wake() {
+  dawn = Date.now() - 12000;
+}
 export function phase(mode: string, time: number) {
   const angle =
     mode === "day"
@@ -48,7 +52,7 @@ export function phase(mode: string, time: number) {
         ? 4.55
         : mode === "sunset"
           ? 3.09
-          : ((time % 720000) / 720000) * 2 * Math.PI;
+          : (((time - dawn) % 720000) / 720000) * 2 * Math.PI;
   const height = Math.sin(angle);
   return {
     angle,

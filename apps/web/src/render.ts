@@ -1,3 +1,4 @@
+import { weather } from "./weather";
 import { wildlife } from "./wildlife";
 import { tile, waterBlock, liquid } from "./blocks";
 import { avatar } from "./avatar";
@@ -11,7 +12,7 @@ export { labels, palette };
 function texture() {
   const canvas = document.createElement("canvas");
   canvas.width = 16 * 110;
-  canvas.height = 96;
+  canvas.height = 144;
   const c = canvas.getContext("2d")!;
   let rand = 91;
   const random = () =>
@@ -136,6 +137,10 @@ function texture() {
           c.strokeRect(0.5, 0.5, 15, 15);
         }
       }
+      if (b === 223 && !side) {
+        c.fillStyle = "#472619";
+        for (let u = 0; u < 16; u += 4) c.fillRect(u, 0, 2, 16);
+      }
       c.restore();
     }
   const map = new T.CanvasTexture(canvas);
@@ -256,7 +261,7 @@ export function renderer(canvas: HTMLCanvasElement, width: number) {
             ((skin % 110) + 0.02 + uv.getX(k) * 0.96) / 110,
             1 -
               (3 * Math.floor(skin / 110) + side + 0.98 - uv.getY(k) * 0.96) /
-                6,
+                9,
           );
         }
         (waterBlock(b) ? water : index).push(
@@ -456,6 +461,7 @@ export function renderer(canvas: HTMLCanvasElement, width: number) {
           chunks.delete(key);
         }
     },
+    weather: weather(scene, width),
     animals: wildlife(scene),
     tint: cycle.tint,
     swing: hand.swing,

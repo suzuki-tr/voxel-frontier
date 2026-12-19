@@ -9,6 +9,8 @@ export function validEdit(i: number, b: number, width: number) {
     cell >= width * width &&
     cell < width * width * 48 &&
     b >= 0 &&
-    b <= 219
+    (b <= 219 ||
+      (b >= 223 && b <= 235) ||
+      (i >= chestBase && (b === 222 || b === 236)))
   );
 }

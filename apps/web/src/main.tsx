@@ -1,3 +1,4 @@
+import { produce, seed } from "./farm";
 import { Explore } from "./explore";
 import { Mini } from "./mini";
 import { Undo2, Redo2, Star } from "lucide-react";
@@ -62,6 +63,7 @@ function title(id: string) {
   );
 }
 function Block({ id }: { id: number }) {
+  if (seed(id)) return <Mini id={id + 2} />;
   if (id >= 124) return <Mini id={id} />;
   const shape = (
     {
@@ -173,6 +175,22 @@ function App() {
       window.removeEventListener("pointerup", start);
     };
   }, [sound, bgm]);
+  const [weather, setWeather] = useState(localStorage.weather || "auto");
+  const basketKey = "basket:" + room;
+  const [basket, saveBasket] = useState<number[]>(() =>
+    JSON.parse(localStorage[basketKey] || "[0,0,0,0]"),
+  );
+  const [tip, tell] = useState("");
+  const dismiss = useRef(0);
+  function notice(text: string) {
+    tell(text);
+    clearTimeout(dismiss.current);
+    dismiss.current = window.setTimeout(() => tell(""), 2500);
+  }
+  useEffect(() => {
+    localStorage[basketKey] = JSON.stringify(basket);
+    localStorage.weather = weather;
+  }, [weather, basket]);
   const [mode, setMode] = useState(localStorage.skyMode || "auto"),
     [showHand, setHand] = useState(localStorage.held !== "false");
   useEffect(() => {
@@ -232,6 +250,10 @@ function App() {
           if (slots) open("収納箱");
           else open((m) => (m === "収納箱" ? "" : m));
         },
+        notice,
+        [...basket],
+        saveBasket,
+        () => setMode("auto"),
         counts,
         (s, id) => {
           if (s.title) localStorage["title:" + room] = s.title;
@@ -248,6 +270,7 @@ function App() {
     if (!g) return;
     Object.assign(g.input, {
       mode,
+      weather,
       left,
       showHand,
       third,
@@ -308,6 +331,7 @@ function App() {
     crouch,
     sound,
     mode,
+    weather,
     left,
     showHand,
     third,
@@ -489,6 +513,11 @@ function App() {
         {viewer && me && <span>見学中</span>}
       </div>
       <div className="cross">+</div>
+      {tip && !modal && (
+        <div role="status" className="farmtip">
+          {tip}
+        </div>
+      )}
       {message && <aside>{message}</aside>}
       {touch && (
         <button
@@ -678,7 +707,10 @@ function App() {
                     {[
                       "すべて",
                       "★",
-                      ...new Set(catalog.map((c) => c.group)),
+                      "農業",
+                      ...new Set(
+                        catalog.map((c) => c.group).filter((g) => g !== "農業"),
+                      ),
                     ].map((c) => (
                       <button
                         key={c}
@@ -699,6 +731,19 @@ function App() {
                   </button>
                 </div>
                 <div className="grid" key={category + queryText}>
+                  {category === "農業" && (
+                    <div className="pantry">
+                      <b>収穫かご</b>{" "}
+                      {produce.map((name, j) => (
+                        <span key={name}>
+                          {name} ×{basket[j]}
+                        </span>
+                      ))}
+                      <small>
+                        クワで草地・土を耕し、種を植えます。実ったらタップで収穫。餌かごを持って動物の近くで「置く」を押すと、収穫物を1個使います。
+                      </small>
+                    </div>
+                  )}
                   {!items.length && <p>該当するブロックがありません</p>}
                   {items.map(({ id, name }) => (
                     <button
@@ -805,6 +850,18 @@ function App() {
                   で潜ります。水面では岸に向かって ↑ でジャンプ。
                 </p>
                 <label>
+                  天候
+                  <select
+                    value={weather}
+                    onChange={(e) => setWeather(e.target.value)}
+                  >
+                    <option value="auto">自動</option>
+                    <option value="clear">晴れ</option>
+                    <option value="rain">雨</option>
+                    <option value="snow">雪</option>
+                  </select>
+                </label>
+                <label>
                   空の時間帯
                   <select
                     style={{ font: "inherit", padding: 8, borderRadius: 9 }}
@@ -909,7 +966,7 @@ function App() {
                   />
                 </label>
                 <p>
-                  はしごは重なって上下の矢印で昇降。収納箱を押すと建材を共有できます。海や池は底や岸を掘ると穴に水が流れます。水以外を持つと水越しに掘れます。「水」と「水源」はどちらも水源を置きます。明るい水源から濃い青の流水が落ち、着地後は横に最大5マス広がります。水源を壊すと流れが止まります。ドアは設置操作で開閉。しゃがむと足場の端で止まります。画面をドラッグして見回し、中央の
+                  夕方や夜にベッドを押すと朝になります。雨や畑から4マス以内の水で成長が早まります。はしごは重なって上下の矢印で昇降。収納箱を押すと建材を共有できます。海や池は底や岸を掘ると穴に水が流れます。水以外を持つと水越しに掘れます。「水」と「水源」はどちらも水源を置きます。明るい水源から濃い青の流水が落ち、着地後は横に最大5マス広がります。水源を壊すと流れが止まります。ドアは設置操作で開閉。しゃがむと足場の端で止まります。画面をドラッグして見回し、中央の
                   ＋
                   で狙います。羽根で飛行、矢印で上下、壊す・置くは長押しで連続操作できます。
                 </p>

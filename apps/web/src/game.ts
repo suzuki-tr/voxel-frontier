@@ -1,3 +1,15 @@
+import {
+  bed,
+  crop,
+  seed,
+  stage,
+  variety,
+  produce,
+  climate,
+  tree,
+  irrigated,
+} from "./farm";
+import { phase, wake } from "./light";
 import { atlas as makeAtlas } from "./atlas";
 import { slotAddress, chestBase } from "../../../packages/protocol/building";
 import { liquid, transient, waterBlock } from "./blocks";
@@ -25,6 +37,10 @@ export function game(
   water: (on: boolean) => void,
   profile: Extract<Command, { action: "profile" }>,
   showChest: (slots: number[] | null) => void,
+  notice: (text: string) => void,
+  basket: number[],
+  saveBasket: (next: number[]) => void,
+  sunrise: () => void,
   historyChanged: (counts: [number, number]) => void,
   report: (s: Social, id: string) => void,
 ) {
@@ -66,6 +82,7 @@ export function game(
     paused: false,
     sensitivity: 1,
     mode: "auto",
+    weather: "auto",
     showHand: true,
     left: false,
     distance: 3,
@@ -162,6 +179,51 @@ export function game(
         index(Math.floor(pos.x), Math.floor(pos.y + dy), Math.floor(pos.z))
       ] ?? 0,
     );
+  const growing = new Map<number, number>();
+  let tickAt = 0;
+  function track(i: number, b: number) {
+    if (b === 134 || (crop(b) && stage(b) < 2)) growing.set(i, 0);
+    else growing.delete(i);
+  }
+  function grow(now: number, rain: boolean) {
+    if (
+      !canBuild ||
+      !connected ||
+      !cells ||
+      ws.readyState !== 1 ||
+      now < tickAt
+    )
+      return;
+    tickAt = now + 1000;
+    let budget = 8;
+    for (const [i, age] of growing) {
+      const b = cells[i];
+      if (b !== 134 && (!crop(b) || cells[i - layer] !== 223)) {
+        growing.delete(i);
+        continue;
+      }
+      const wet =
+        (rain && atlas.height[i % layer] <= Math.floor(i / layer)) ||
+        irrigated(cells, i - layer, width);
+      const progress = age + (wet ? 2 : 1);
+      if (progress < (b === 134 ? 50 : 18)) {
+        growing.set(i, progress);
+        continue;
+      }
+      if (b === 134) {
+        const plan = tree(cells, i, width);
+        if (!plan.length) continue;
+        for (const [j, next] of plan)
+          ws.send(encode([j, next, j === i ? 134 : -1]));
+        budget = 0;
+      } else {
+        ws.send(encode([i, b + 1, b]));
+        budget--;
+      }
+      growing.delete(i);
+      if (budget <= 0) break;
+    }
+  }
   function init(edits: Edit[]) {
     ready = false;
     past.length = future.length = 0;
@@ -171,6 +233,12 @@ export function game(
     chests.clear();
     for (const [i, b] of edits) if (i >= chestBase) chests.set(i, b);
     edits = edits.filter((e) => e[0] < chestBase);
+    clearTimeout(scheduled);
+    scheduled = 0;
+    changedCells.clear();
+    changedChunks.clear();
+    growing.clear();
+    for (const [i, b] of edits) track(i, b);
     cells = undefined;
     pending.length = 0;
     worker?.terminate();
@@ -212,7 +280,12 @@ export function game(
       chunks: initial,
     });
   }
+  // Combine edits from the same tree into one worker mesh update.
+  const changedChunks = new Set<number>(),
+    changedCells = new Map<number, number>();
+  let scheduled = 0;
   function apply(edit: Edit) {
+    track(edit[0], edit[1]);
     atlas.invalidate(edit[0]);
     const [i, b] = edit,
       x = i % width,
@@ -228,7 +301,18 @@ export function game(
       if (x + d >= 0 && x + d < width) chunks.add(chunk(x + d, z));
       if (z + d >= 0 && z + d < width) chunks.add(chunk(x, z + d));
     }
-    worker.postMessage({ chunks: [...chunks], edits: [edit] });
+    for (const c of chunks) changedChunks.add(c);
+    changedCells.set(i, b);
+    if (!scheduled)
+      scheduled = window.setTimeout(() => {
+        scheduled = 0;
+        worker.postMessage({
+          chunks: [...changedChunks],
+          edits: [...changedCells],
+        });
+        changedCells.clear();
+        changedChunks.clear();
+      }, 12);
   }
   let lastPos = "";
   const pending: Edit[] = [];
@@ -285,6 +369,13 @@ export function game(
           players.delete(event.id);
           view.remove(event.id);
           break;
+        case "harvest": {
+          const k = variety(event.crop);
+          basket[k]++;
+          saveBasket([...basket]);
+          notice(produce[k] + "を収穫　×" + basket[k]);
+          break;
+        }
         case "edit":
           if (event.edit[0] >= chestBase) {
             const [i, b] = event.edit;
@@ -429,6 +520,11 @@ export function game(
       }
       const base = Math.floor(i / layer);
       if (
+        (bed(b) && v - base < 0.68) ||
+        (crop(b) && v - base < 0.32 + 0.3 * stage(b))
+      )
+        return { x, y: base, z, i, previous };
+      if (
         b &&
         !transient(b) &&
         parts(b, cells!, i, width).some(
@@ -447,15 +543,45 @@ export function game(
   }
   function edit(place: boolean, px?: number, py?: number) {
     if (!connected || !ready || input.paused || ws.readyState !== 1) return;
+    if (place && input.block === 236) {
+      const which = basket.findIndex((n) => n > 0);
+      if (which < 0) return notice("畑で作物を収穫しましょう");
+      const name = view.animals.feed(pos);
+      if (!name) return notice("動物の5マス以内に近づいてください");
+      basket[which]--;
+      saveBasket([...basket]);
+      return notice(name + "に" + produce[which] + "をあげました ♥");
+    }
     const hit = target(px, py);
     if (!hit) return;
     const old = cells![hit.i];
+    if (place && bed(old) && !crouched()) {
+      if (phase(input.mode, Date.now()).height > 0.16)
+        return notice("眠れるのは夕方と夜です");
+      wake();
+      input.mode = "auto";
+      sunrise();
+      return notice("おはようございます ☀");
+    }
     if (place && old === 124 && !crouched()) {
       opened = hit.i;
       contents();
       return;
     }
     if (!canBuild) return;
+    const till = place && input.block === 222 && !crop(old);
+    if (
+      till &&
+      (![1, 2].includes(old) || cells![hit.i + layer] || hit.i >= 47 * layer)
+    )
+      return notice("上に空きのある草地か土を耕せます");
+    if (place && crop(old) && stage(old) < 2)
+      return notice(produce[variety(old)] + "を栽培中");
+    const harvest = crop(old) && stage(old) === 2;
+    if (place && seed(input.block) && !harvest && old !== 223)
+      return notice("クワで耕した畑に植えましょう");
+    if (!place && old === 223 && crop(cells![hit.i + layer]))
+      return notice("先に作物を取り除いてください");
     const toggle =
       place && (door(old) || old === 127 || old === 128) && !crouched();
     const merge =
@@ -463,17 +589,28 @@ export function game(
       old === 27 &&
       input.block === 27 &&
       hit.previous === hit.i + layer;
-    const i = place && !toggle && !merge ? hit.previous : hit.i;
+    const planting = place && !harvest && seed(input.block);
+    const i = planting
+      ? hit.i + layer
+      : place && !toggle && !merge && !till && !harvest
+        ? hit.previous
+        : hit.i;
+    if (planting && (i >= cells!.length || cells![i]))
+      return notice("畑の上を空けてください");
     if (i < layer || door(cells![i - layer])) return;
-    let b = toggle
-      ? old >= 125
-        ? old + (old % 2 ? 1 : -1)
-        : old + (old >= 33 ? -4 : 4)
-      : merge
-        ? 7
-        : place
-          ? input.block
-          : 0;
+    let b = harvest
+      ? 0
+      : till
+        ? 223
+        : toggle
+          ? old >= 125
+            ? old + (old % 2 ? 1 : -1)
+            : old + (old >= 33 ? -4 : 4)
+          : merge
+            ? 7
+            : place
+              ? input.block
+              : 0;
     // Keep existing oceans and saved pools static. New water placements emit flow.
     if (b === 8) b = 130;
     if (!toggle && (b === 23 || b === 29))
@@ -483,16 +620,20 @@ export function game(
     cells![i] = b;
     const inside = collides();
     cells![i] = before;
-    if (inside && place) return;
+    if (inside && place && !till && !harvest) return;
     view.guests.get(self)?.swing();
     view.swing(place);
-    past.push([i, transient(before) ? 0 : before, b]);
+    if (!harvest) {
+      if (till) notice("耕地にしました ・ 種を選んで植えましょう");
+      if (planting) notice(produce[variety(b)] + "を植えました");
+      past.push([i, transient(before) ? 0 : before, b]);
+    }
     if (past.length > 100) past.shift();
     future.length = 0;
     counts();
     apply([i, b]);
-    ws.send(encode([i, b]));
-    if (input.sound) effect(place ? b : before, place);
+    ws.send(encode(harvest ? [i, b, old] : [i, b]));
+    if (input.sound) effect(place && !harvest ? b : before, place && !harvest);
     if (!place) view.burst(i, before);
   }
   let prev = 0,
@@ -626,13 +767,15 @@ export function game(
     if (fresh.length) worker.postMessage({ chunks: fresh, edits: [] });
     scenery(now, input.mode, cells!, width, pos.x, pos.y, pos.z);
     if (input.sound && !input.paused) ambience(now);
-    view.animals(
-      atlas.update(cells!, now),
-      Date.now() / 1000,
-      pos,
-      input.low,
-      view.tint,
+    const paths = atlas.update(cells!, now);
+    const weather = climate(
+      input.weather,
+      Date.now(),
+      atlas.top[Math.floor(pos.x) + width * Math.floor(pos.z)] === 10,
     );
+    grow(now, weather === "rain");
+    view.weather(weather, now / 1000, pos, input.low, atlas.height);
+    view.animals(paths, Date.now() / 1000, pos, input.low, view.tint);
     view.frame(now, input);
   }
   requestAnimationFrame(frame);

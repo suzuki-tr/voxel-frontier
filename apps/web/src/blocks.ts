@@ -1,3 +1,4 @@
+import { crop, seed, stage, variety, produce } from "./farm.ts";
 export const labels =
   "空気 草地 土 岩 原木 砂 若葉 板材 水 桜 雪 レンガ 黒曜石 金 水晶 ラベンダー 桃色 白壁 青タイル 橙 苔 黄花 赤花".split(
     " ",
@@ -92,6 +93,18 @@ species.forEach((wood, i) =>
     palette.push("#" + woods[i]);
   }),
 );
+labels.push("流水", "流れる溶岩", "クワ", "耕地");
+palette.push("#3196c7", "#fb7930", "#999ca4", "#77412a");
+for (const [j, name] of produce.entries()) {
+  labels.push(name + "の種", name + "の芽", name);
+  palette.push(
+    "#7eaf44",
+    "#509844",
+    ["#f7c346", "#ff802b", "#e4b056", "#ed4434"][j],
+  );
+}
+labels.push("餌かご");
+palette.push("#ba7138");
 export const waterBlock = (b: number) => b === 8 || b === 130 || b === 220;
 export const liquid = (b: number) => waterBlock(b) || b === 131 || b === 221;
 export const source = (b: number) => b === 130 || b === 131;
@@ -102,42 +115,45 @@ export const catalog = labels
     name,
     id,
     group:
-      id >= 140
-        ? (id - 140) % 8 < 2
-          ? "木材"
-          : "家具"
-        : id >= 132
-          ? "庭園"
-          : id >= 130
-            ? "液体"
-            : id >= 125
-              ? "建具"
-              : id === 124
-                ? "家具"
-                : id >= 120
-                  ? "鉱石"
-                  : id >= 117
-                    ? "照明"
-                    : id >= 101
-                      ? "木材"
-                      : id >= 85
-                        ? "石材"
-                        : id >= 69
-                          ? "織物"
-                          : id >= 53
-                            ? "タイル"
-                            : id >= 37
-                              ? "ガラス"
-                              : id >= 23
-                                ? "建具"
-                                : [4, 7].includes(id)
-                                  ? "木材"
-                                  : [3, 11, 12, 13, 14].includes(id)
-                                    ? "石材"
-                                    : "自然",
+      id >= 222
+        ? "農業"
+        : id >= 140
+          ? (id - 140) % 8 < 2
+            ? "木材"
+            : "家具"
+          : id >= 132
+            ? "庭園"
+            : id >= 130
+              ? "液体"
+              : id >= 125
+                ? "建具"
+                : id === 124
+                  ? "家具"
+                  : id >= 120
+                    ? "鉱石"
+                    : id >= 117
+                      ? "照明"
+                      : id >= 101
+                        ? "木材"
+                        : id >= 85
+                          ? "石材"
+                          : id >= 69
+                            ? "織物"
+                            : id >= 53
+                              ? "タイル"
+                              : id >= 37
+                                ? "ガラス"
+                                : id >= 23
+                                  ? "建具"
+                                  : [4, 7].includes(id)
+                                    ? "木材"
+                                    : [3, 11, 12, 13, 14].includes(id)
+                                      ? "石材"
+                                      : "自然",
   }))
   .filter(
     ({ id }) =>
+      (id < 220 || id === 222 || seed(id) || id === 236) &&
       id > 0 &&
       id !== 126 &&
       id !== 128 &&
@@ -146,7 +162,7 @@ export const catalog = labels
 export const door = (b: number) =>
   (b >= 29 && b <= 36) || b === 125 || b === 126;
 export const flower = (b: number) =>
-  b === 21 || b === 22 || (b >= 134 && b <= 139);
+  crop(b) || b === 21 || b === 22 || (b >= 134 && b <= 139);
 export const glass = (b: number) => b >= 37 && b <= 52;
 // Local box origin and dimensions, shared by geometry and collision tests.
 type Box = [number, number, number, number, number, number, number?];
@@ -157,6 +173,47 @@ export function parts(
   i: number,
   width = 96,
 ): Box[] {
+  if (b === 222)
+    return [
+      [0.43, 0.02, 0.43, 0.13, 0.94, 0.13, 4],
+      [0.15, 0.78, 0.18, 0.7, 0.14, 0.39],
+      [0.15, 0.6, 0.18, 0.7, 0.22, 0.1],
+    ];
+  if (b === 236)
+    return [
+      [0.09, 0.1, 0.09, 0.82, 0.44, 0.82],
+      [0.16, 0.54, 0.21, 0.31, 0.23, 0.32, 235],
+      [0.45, 0.54, 0.48, 0.33, 0.26, 0.28, 229],
+      [0.41, 0.55, 0.17, 0.33, 0.31, 0.26, 226],
+    ];
+  if (crop(b)) {
+    const age = stage(b),
+      kind = variety(b),
+      h = [0.19, 0.4, 0.62][age];
+    const plant: Box[] = [];
+    for (const [x, z] of [
+      [0.18, 0.2],
+      [0.58, 0.55],
+      [0.21, 0.65],
+      [0.68, 0.17],
+    ]) {
+      plant.push(
+        [x, 0, z, 0.09, h, 0.09, 134],
+        [x - 0.08, h * 0.55, z, 0.26, 0.085, 0.12, 6],
+      );
+      if (age === 2)
+        plant.push([
+          x - 0.04,
+          kind === 0 ? h : kind === 3 ? 0.38 : 0,
+          z - 0.04,
+          0.19,
+          kind === 0 ? 0.27 : 0.19,
+          0.19,
+          b,
+        ]);
+    }
+    return plant;
+  }
   if (b === 124)
     return [
       [0.04, 0, 0.06, 0.92, 0.56, 0.88],

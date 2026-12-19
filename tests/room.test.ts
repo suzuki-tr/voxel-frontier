@@ -44,3 +44,25 @@ test("conditional undo preserves a collaborator's replacement", () => {
   receive(peer, [peer], store, encode([9216, 0, 219]));
   assert.equal(current, 0);
 });
+test("two harvest attempts grant only one basket credit", () => {
+  let current = 235;
+  const messages: unknown[] = [];
+  const peer: Peer = {
+    player: { id: "farm" },
+    send: (b) => messages.push(decode(b)),
+    update: () => {},
+  };
+  const store = {
+    current: () => current,
+    all: () => [],
+    save: ([, b]: Edit) => {
+      current = b;
+    },
+  };
+  for (let j = 0; j < 2; j++)
+    receive(peer, [peer], store, encode([9216, 0, 235]));
+  assert.deepEqual(
+    messages.filter((m) => (m as { type: string }).type === "harvest"),
+    [{ type: "harvest", crop: 235 }],
+  );
+});

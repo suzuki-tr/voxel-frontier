@@ -41,7 +41,7 @@ export function held(map: T.Texture) {
           j,
           ((skin % 110) + 0.02 + uv.getX(j) * 0.96) / 110,
           1 -
-            (3 * Math.floor(skin / 110) + side + 0.98 - uv.getY(j) * 0.96) / 6,
+            (3 * Math.floor(skin / 110) + side + 0.98 - uv.getY(j) * 0.96) / 9,
         );
         const shade = [0.75, 0.51, 1, 0.42, 0.85, 0.66][face];
         shades.push(shade, shade, shade);

@@ -977,3 +977,34 @@ section:has(.expedition) h2 {
   flex: none;
   margin: 0;
 }
+.farmtip {
+  position: fixed;
+  top: 34%;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 8px 15px;
+  background: #132d40ed;
+  border-radius: 13px;
+  color: #edffcd;
+  font-size: 13px;
+  pointer-events: none;
+  text-align: center;
+}
+.pantry {
+  grid-column: 1/-1;
+  background: #cbe4ce;
+  color: #193f33;
+  display: flex;
+  align-items: center;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+  border-radius: 12px;
+  padding: 10px;
+  font-size: 12px;
+  text-align: left;
+}
+.pantry small {
+  width: 100%;
+  font-size: 12px;
+  line-height: 1.55;
+}

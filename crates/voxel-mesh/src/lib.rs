@@ -39,6 +39,7 @@ pub fn faces(data: &[u8], chunk: usize) -> Vec<u32> {
                         || (132..=139).contains(&id)
                         || (124..=129).contains(&next)
                         || (132..=139).contains(&next)
+                        || (224..=235).contains(&id) || (224..=235).contains(&next)
                         || next >= 140 && next % 8 != 4 && next % 8 != 5
                         || matches!(next, 130 | 131 | 220 | 221) && next != id
                     {

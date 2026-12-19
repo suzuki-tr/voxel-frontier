@@ -8,6 +8,7 @@ export type Event =
   | { type: "social"; state: import("./social.ts").Social }
   | { type: "swing"; id: string }
   | { type: "denied" }
+  | { type: "harvest"; crop: number }
   | { type: "hello"; id: string; players: Player[]; edits: Edit[] }
   | { type: "player"; player: Player }
   | { type: "leave"; id: string }

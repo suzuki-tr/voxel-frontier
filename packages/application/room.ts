@@ -114,11 +114,16 @@ export function receive(
       peer.send(encode({ type: "denied" }));
       return;
     }
-    if (a.length === 3 && store.current?.(i) !== a[2]) {
+    if (a.length === 3 && a[2] === -1 && (b === 4 || b === 6)) {
+      if (store.current?.(i)) return;
+    } else if (a.length === 3 && store.current?.(i) !== a[2]) {
+      if (store.current?.(i) === b && b !== 0) return;
       peer.send(encode({ type: "denied" }));
       return;
     }
     store.save(edit);
+    if (b === 0 && [226, 229, 232, 235].includes(a[2]))
+      peer.send(encode({ type: "harvest", crop: a[2] }));
     broadcast(peers, { type: "swing", id: peer.player.id }, peer.player.id);
     broadcast(peers, { type: "edit", edit });
   }

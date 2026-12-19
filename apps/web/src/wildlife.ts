@@ -433,13 +433,16 @@ export function wildlife(scene: T.Scene) {
         box(ink, 0.098 * s, 0.03, 0.19, 0.03, 0.065, 0.06);
     }
   }
-  return (
+  const nearby: { a: Route; x: number; y: number; z: number }[] = [];
+  const fed = new WeakMap<Route, number>();
+  function draw(
     paths: Route[],
     time: number,
     pos: T.Vector3,
     low: boolean,
     tint: T.Color,
-  ) => {
+  ) {
+    nearby.length = 0;
     count = 0;
     for (const a of paths) {
       const { x, z, kind: k, length } = a;
@@ -479,11 +482,44 @@ export function wildlife(scene: T.Scene) {
         "YXZ",
       );
       body.updateMatrix();
+      nearby.push({
+        a,
+        x: body.position.x,
+        y: body.position.y,
+        z: body.position.z,
+      });
+      const until = fed.get(a) ?? 0;
+      if (until > time) {
+        const h =
+          (k === 5 ? 4.25 : k === 4 ? 2.35 : 1.92) + 0.24 * Math.sin(time * 5);
+        box("#fc486c", 0, h, 0, 0.29, 0.21, 0.12);
+        for (const s of [-1, 1])
+          box("#fc486c", s * 0.12, h + 0.1, 0, 0.16, 0.16, 0.12);
+        box("#fc486c", 0, h - 0.14, 0, 0.13, 0.12, 0.12);
+      }
       model(k, t * (k === 4 ? 1.8 : k === 0 ? 2 : 4), stride);
     }
     material.color.copy(tint);
     mesh.count = count;
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-  };
+  }
+
+  return Object.assign(draw, {
+    feed: (pos: T.Vector3) => {
+      let nearest = 5,
+        chosen: Route | undefined;
+      const now = Date.now() / 1000;
+      for (const { a, x, y, z } of nearby) {
+        const d = Math.hypot(x - pos.x, y - pos.y, z - pos.z);
+        if (d < nearest && (fed.get(a) ?? 0) < now) {
+          nearest = d;
+          chosen = a;
+        }
+      }
+      if (!chosen) return "";
+      fed.set(chosen, now + 5);
+      return species[chosen.kind];
+    },
+  });
 }
